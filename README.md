@@ -11,6 +11,11 @@ It reads Windows **Raw Input** (true sensor counts, including when a game locks 
 
 Settings (⚙): sensitivity, smoothing, size, tilt, auto-calibrate (press C, then sweep your mouse across your pad). Press R to recentre.
 
+## Mouse cam for streaming
+- **OBS:** add a *Browser Source* with URL `http://127.0.0.1:8765/#stream` (stream mode hides the HUD). In ⚙ choose **Transparent** or **Green screen** as the background.
+- **Your own mouse and pad:** put `mouse.png` (a top-down photo of your mouse, ideally with a transparent background) and/or `pad.png` next to the exe, or upload them in ⚙. Clicks light up on the photo.
+- Press **H** to show or hide the overlays.
+
 ## Build
 ```
 GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o RealMouseTracker.exe .

@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"syscall"
@@ -213,6 +215,17 @@ func main() {
 		w.Write(page)
 	})
 	mux.HandleFunc("/events", events)
+	// optional skins: put mouse.png / pad.png in the same folder as the .exe
+	exeDir := "."
+	if exe, err := os.Executable(); err == nil {
+		exeDir = filepath.Dir(exe)
+	}
+	for _, name := range []string{"mouse.png", "pad.png"} {
+		n := name
+		mux.HandleFunc("/"+n, func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFile(w, r, filepath.Join(exeDir, n))
+		})
+	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:8765")
 	if err != nil {
@@ -226,6 +239,7 @@ func main() {
 	url := "http://" + ln.Addr().String() + "/"
 	fmt.Println("Real Mouse Tracker running.")
 	fmt.Println("Visualiser:", url, " (add it as an OBS Browser Source, or keep the browser window on a second screen)")
+	fmt.Println("Tip: put mouse.png (top-down photo of your mouse) and/or pad.png next to this .exe to use them as skins.")
 	fmt.Println("Close this window to stop.")
 	exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 	http.Serve(ln, mux)

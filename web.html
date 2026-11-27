@@ -17,17 +17,18 @@
 html,body{height:100%}
 body{margin:0;background:radial-gradient(ellipse at 50% 40%,#15171b 0,#07080a 70%);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden;user-select:none}
 #stage{position:fixed;inset:0;display:grid;place-items:center;cursor:crosshair}
-#pad{position:relative;width:min(92vw,150vh);height:min(78vh,48vw);border-radius:clamp(18px,2.4vw,36px);
+#pad{position:relative;width:min(97vw,calc(95vh * 1.12));aspect-ratio:1.12;border-radius:clamp(10px,1.4vw,22px);
  background:
-  radial-gradient(ellipse at 50% 45%,rgba(255,200,140,.22),transparent 65%),
+  radial-gradient(ellipse at 50% 45%,rgba(255,200,140,.12),transparent 70%),
   repeating-linear-gradient(0deg,rgba(0,0,0,.05) 0 1px,transparent 1px 3px),
   repeating-linear-gradient(90deg,rgba(255,255,255,.045) 0 1px,transparent 1px 3px),
-  linear-gradient(160deg,#ff8a2a,#f26508 60%,#d9530a);
- box-shadow:0 40px 90px rgba(0,0,0,.7),0 0 0 3px #b8460a inset,0 0 0 5px rgba(255,170,90,.35) inset,0 0 120px rgba(255,110,20,.12)}
+  linear-gradient(160deg,#ff9a2e,#ff8a1c 55%,#f47a12);
+ box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 0 2px #d86a0c inset,0 0 0 4px rgba(255,190,120,.3) inset}
+#pad.custom{background:center/cover no-repeat var(--padimg)}#pad.custom::after{display:none}
 #pad::after{content:"";position:absolute;inset:0;border-radius:inherit;opacity:.35;mix-blend-mode:multiply;pointer-events:none;
  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .3 0 0 0 0 .1 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
 #mouse{position:absolute;left:0;top:0;width:var(--mw);height:calc(var(--mw)*1.95);will-change:transform;z-index:2}
-#mouse svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 18px 14px rgba(60,20,0,.55)) drop-shadow(0 4px 3px rgba(0,0,0,.45))}
+#art{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 18px 14px rgba(60,20,0,.55)) drop-shadow(0 4px 3px rgba(0,0,0,.45))}
 .btn{transition:transform 60ms ease-out,filter 60ms}
 .btn.on{filter:brightness(1.9)}
 #lb.on{transform:translateY(3px) scale(.985)}#rb.on{transform:translateY(3px) scale(.985)}
@@ -52,8 +53,21 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
 input[type=text]{width:100%;font-size:16px;background:#0e1013;border:1px solid #2a2d33;color:var(--ink);border-radius:8px;padding:8px}
 .row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .row button{flex:1;min-height:40px;border-radius:10px;border:1px solid #2f333a;background:#16191d;color:var(--ink);font:600 13px Inter,sans-serif;cursor:pointer}
+.mini{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #2f333a;background:#16191d;color:var(--ink);cursor:pointer}
 .row button.pri{background:var(--acc);border-color:var(--acc);color:#1a0b00}
 .note{font-size:12px;color:var(--dim);margin-top:10px}
+#skinImg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none;filter:drop-shadow(0 18px 14px rgba(60,20,0,.55)) drop-shadow(0 4px 3px rgba(0,0,0,.45))}
+#ovl{position:absolute;inset:0;width:100%;height:100%;display:none}
+#ovl .btn{fill:#fff;opacity:0}#ovl .btn.on{opacity:.28;filter:none}
+#mouse.skin #art{display:none}#mouse.skin #skinImg,#mouse.skin #ovl{display:block}
+body.stream .hud,body.stream #cta{display:none}
+body.stream #gear{opacity:0}body.stream #gear:hover,body.stream #gear:focus-visible{opacity:1}
+body.bg-transparent{background:transparent}body.bg-green{background:#00ff00}
+body.bg-transparent #pad,body.bg-green #pad{box-shadow:0 0 0 2px #d86a0c inset}
+.file{display:flex;gap:8px;align-items:center}.file input{font-size:13px;color:var(--dim);flex:1}
+select{width:100%;font-size:16px;background:#0e1013;border:1px solid #2a2d33;color:var(--ink);border-radius:8px;padding:8px}
+.tog{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px}.tog input{width:20px;height:20px;accent-color:var(--acc)}
+#panel{max-height:calc(100vh - 90px);overflow:auto}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}}
 @media(max-width:600px){.chip{font-size:12px;padding:5px 10px}}
 </style>
@@ -62,7 +76,9 @@ input[type=text]{width:100%;font-size:16px;background:#0e1013;border:1px solid #
 <div id="stage">
  <div id="pad">
   <div id="mouse">
-  <svg viewBox="0 0 200 390" aria-label="Ultralight honeycomb gaming mouse, top view">
+  <img id="skinImg" alt="">
+  <svg id="ovl" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="btn" data-b="0" d="M49 3C30 4 20 14 17 30L16 40 49 40Z"/><path class="btn" data-b="2" d="M51 3C70 4 80 14 83 30L84 40 51 40Z"/><rect class="btn" data-b="1" x="44" y="9" width="12" height="17" rx="5"/><rect class="btn" data-b="3" x="6" y="44" width="7" height="9" rx="3"/><rect class="btn" data-b="4" x="6" y="33" width="7" height="9" rx="3"/></svg>
+  <svg id="art" viewBox="0 0 200 390" aria-label="Ultralight honeycomb gaming mouse, top view">
    <defs>
     <pattern id="hex" width="17.32" height="30" patternUnits="userSpaceOnUse" patternTransform="scale(.62)">
      <path d="M8.66 0 17.32 5v10L8.66 20 0 15V5zM8.66 20v10M0 15l-8.66 5M17.32 15l8.66 5" fill="#020203" stroke="none"/>
@@ -93,20 +109,20 @@ input[type=text]{width:100%;font-size:16px;background:#0e1013;border:1px solid #
     <rect x="70" y="230" width="60" height="70" rx="6" fill="#0e3b2a" opacity=".25"/>
    </g>
    <!-- left button -->
-   <g id="lb" class="btn">
+   <g id="lb" class="btn" data-b="0">
     <path d="M97 14C60 15 32 40 24 100L22 160 97 160Z" fill="url(#btnL)" stroke="#000" stroke-width="1.5"/>
     <path d="M97 14C60 15 32 40 24 100L22 160 97 160Z" fill="url(#hex)" opacity=".55"/>
     <path d="M90 22C62 26 40 48 33 96" stroke="#fff" stroke-opacity=".12" stroke-width="3" fill="none" stroke-linecap="round"/>
    </g>
    <!-- right button -->
-   <g id="rb" class="btn">
+   <g id="rb" class="btn" data-b="2">
     <path d="M103 14C140 15 168 40 176 100L178 160 103 160Z" fill="url(#btnR)" stroke="#000" stroke-width="1.5"/>
     <path d="M103 14C140 15 168 40 176 100L178 160 103 160Z" fill="url(#hex)" opacity=".55"/>
    </g>
    <!-- centre channel -->
    <rect x="96" y="12" width="8" height="150" fill="#030304"/>
    <!-- scroll wheel -->
-   <g id="wheelg" class="btn">
+   <g id="wheelg" class="btn" data-b="1">
     <rect x="88" y="44" width="24" height="50" rx="11" fill="#050506"/>
     <svg x="91" y="47" width="18" height="44" viewBox="0 0 18 44"><rect id="wheel" y="-12" width="18" height="70" fill="url(#wheelTex)"/></svg>
     <rect x="91" y="47" width="18" height="44" rx="8" fill="none" stroke="#000" stroke-width="2"/>
@@ -115,8 +131,8 @@ input[type=text]{width:100%;font-size:16px;background:#0e1013;border:1px solid #
    <!-- CPI button -->
    <rect x="93" y="108" width="14" height="22" rx="4" fill="#1c1e21" stroke="#000"/>
    <!-- side buttons (left side) -->
-   <g id="sb4" class="btn side"><rect x="6" y="138" width="9" height="40" rx="4" fill="#26282c" stroke="#000"/></g>
-   <g id="sb5" class="btn side"><rect x="6" y="184" width="9" height="40" rx="4" fill="#26282c" stroke="#000"/></g>
+   <g id="sb4" class="btn side" data-b="4"><rect x="6" y="138" width="9" height="40" rx="4" fill="#26282c" stroke="#000"/></g>
+   <g id="sb5" class="btn side" data-b="3"><rect x="6" y="184" width="9" height="40" rx="4" fill="#26282c" stroke="#000"/></g>
    <!-- rim highlight -->
    <use href="#bodyPath" fill="none" stroke="#5a5e66" stroke-opacity=".45" stroke-width="1.6"/>
   </svg>
@@ -144,6 +160,13 @@ input[type=text]{width:100%;font-size:16px;background:#0e1013;border:1px solid #
  <input id="size" type="range" min="8" max="22" step="0.5">
  <label for="tilt">Yaw follows movement <span id="tiltV"></span></label>
  <input id="tilt" type="range" min="0" max="8" step="0.5">
+ <label for="mouseFile">Your mouse photo (top-down PNG, transparent background)</label>
+ <div class="file"><input id="mouseFile" type="file" accept="image/*"><button id="mouseClr" class="mini">Reset</button></div>
+ <label for="padFile">Your mousepad photo</label>
+ <div class="file"><input id="padFile" type="file" accept="image/*"><button id="padClr" class="mini">Reset</button></div>
+ <label for="bg">Background (for OBS)</label>
+ <select id="bg"><option value="">Dark room</option><option value="transparent">Transparent (OBS Browser Source)</option><option value="green">Green screen</option></select>
+ <label class="tog"><input id="stream" type="checkbox"> Stream mode — hide all overlays (H)</label>
  <label for="ws">Companion app (global tracking while gaming)</label>
  <input id="ws" type="text" value="ws://localhost:8765" spellcheck="false">
  <div class="row">
@@ -191,7 +214,7 @@ function frame(t){
 
 // buttons
 const map={0:'lb',2:'rb',1:'wheelg',3:'sb5',4:'sb4'};
-function press(b,on){const el=$(map[b]);if(el)el.classList.toggle('on',on)}
+function press(b,on){document.querySelectorAll(`[data-b="${b}"]`).forEach(el=>el.classList.toggle('on',on))}
 function scroll(dy){wheelOff=(wheelOff+(dy>0?3:-3)*Math.min(4,Math.ceil(Math.abs(dy)/60)))%6;wheel.setAttribute('y',-12+((wheelOff%6)+6)%6);
  $('wheelg').classList.add('on');clearTimeout(scroll.t);scroll.t=setTimeout(()=>$('wheelg').classList.remove('on'),90)}
 
@@ -241,9 +264,33 @@ if(location.protocol.startsWith('http')&&/^(localhost|127\.0\.0\.1)$/.test(locat
   if(m.t==='m')move(+m.dx||0,+m.dy||0);else if(m.t==='b')press(+m.b,!!m.down);else if(m.t==='w')scroll(-(+m.dy||0)*100)};
  ws={readyState:1,close(){}};
 }
+// skins, background, stream mode
+const skinImg=$('skinImg');
+function setMouseSkin(url){
+ if(!url){mouse.classList.remove('skin');skinImg.removeAttribute('src');mouse.style.removeProperty('--ar');apply();return}
+ skinImg.onload=()=>{mouse.classList.add('skin');mouse.style.setProperty('--ar',skinImg.naturalHeight/skinImg.naturalWidth);apply()};
+ skinImg.src=url;
+}
+function setPadSkin(url){pad.classList.toggle('custom',!!url);if(url)pad.style.setProperty('--padimg',`url("${url}")`)}
+function readFile(inp,key,fn){inp.onchange=()=>{const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{fn(r.result);try{localStorage.setItem(key,r.result)}catch(e){}};r.readAsDataURL(f)}}
+readFile($('mouseFile'),'mt-mouse',setMouseSkin);readFile($('padFile'),'mt-pad',setPadSkin);
+$('mouseClr').onclick=()=>{setMouseSkin(null);$('mouseFile').value='';try{localStorage.removeItem('mt-mouse')}catch(e){}};
+$('padClr').onclick=()=>{setPadSkin(null);$('padFile').value='';try{localStorage.removeItem('mt-pad')}catch(e){}};
+try{const m=localStorage.getItem('mt-mouse'),p=localStorage.getItem('mt-pad');if(m)setMouseSkin(m);if(p)setPadSkin(p)}catch(e){}
+// desktop app: mouse.png / pad.png placed next to the .exe win
+if(location.protocol.startsWith('http')&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+ fetch('/mouse.png',{method:'HEAD'}).then(r=>{if(r.ok)setMouseSkin('/mouse.png')}).catch(()=>{});
+ fetch('/pad.png',{method:'HEAD'}).then(r=>{if(r.ok)setPadSkin('/pad.png')}).catch(()=>{});
+}
+const setBg=v=>{document.body.classList.remove('bg-transparent','bg-green');if(v)document.body.classList.add('bg-'+v);S.bg=v;save()};
+const setStream=on=>{document.body.classList.toggle('stream',on);$('stream').checked=on;S.stream=on;save()};
+$('bg').value=S.bg||'';setBg(S.bg||'');$('bg').onchange=e=>setBg(e.target.value);
+$('stream').onchange=e=>setStream(e.target.checked);
+setStream(!!S.stream||location.hash==='#stream');
+document.addEventListener('keydown',e=>{if((e.key==='h'||e.key==='H')&&e.target.tagName!=='INPUT')setStream(!document.body.classList.contains('stream'))});
 // settings UI
 const bind=(id,fmt)=>{const el=$(id),v=$(id+'V');el.value=S[id];const u=()=>{S[id]=+el.value;v.textContent=fmt(S[id]);apply();save()};el.oninput=u;u()};
-function apply(){mouse.style.setProperty('--mw',`calc(${S.size} * min(1vw,1.6vh))`)}
+function apply(){mouse.style.setProperty('--mw',`calc(${S.size} * min(1vw,1.6vh))`);mouse.style.height=mouse.classList.contains('skin')?`calc(var(--mw) * ${mouse.style.getPropertyValue('--ar')||1.4})`:''}
 bind('sens',v=>v.toFixed(2)+'×');bind('smooth',v=>v===0?'off':Math.round(v*100)+'%');bind('size',v=>v.toFixed(1));bind('tilt',v=>v+'°');
 $('gear').onclick=()=>{const o=$('panel').classList.toggle('open');$('gear').setAttribute('aria-expanded',o)};
 $('center').onclick=()=>{tx=ty=0};
