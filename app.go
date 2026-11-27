@@ -47,10 +47,17 @@ type App struct {
 	SetTop     func(bool)
 }
 
-var knownLengths = map[string]float64{"aerox3": 120.6, "wallhack-m001": 121, "basic": 120}
+var knownLengths = map[string]float64{"aerox3": 120.6, "wallhack-m001": 121, "g305": 116.6, "basic": 120}
 
 // per-mouse click areas (see regions in render.go for the order)
 var knownRegions = map[string][5][4]float64{
+	"g305": {
+		{0.08, 0.02, 0.48, 0.42},
+		{0.42, 0.04, 0.58, 0.24},
+		{0.52, 0.02, 0.92, 0.42},
+		{0.00, 0.40, 0.10, 0.52},
+		{0.00, 0.27, 0.10, 0.39},
+	},
 	"wallhack-m001": {
 		{0.10, 0.00, 0.495, 0.47},
 		{0.40, 0.08, 0.60, 0.30},
