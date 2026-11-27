@@ -39,7 +39,7 @@ Windows Raw Input (`RIDEV_INPUTSINK`) gives true sensor counts even when a game 
 ## Build
 ```
 GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -H windowsgui" -o RealMouseTracker.exe .
-# bake ./mouse.png in as the "aerox3" skin:
+# bake ./builtin/mice/*.png and ./builtin/pads/*.png in as built-in skins:
 GOOS=windows GOARCH=amd64 go build -tags custom -ldflags "-s -w -H windowsgui" -o RealMouseTracker.exe .
 ```
 No third-party dependencies.

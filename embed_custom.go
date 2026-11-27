@@ -2,9 +2,9 @@
 
 package main
 
-import _ "embed"
+import "embed"
 
-// Build with `-tags custom` to bake ./mouse.png into the exe.
+// Build with `-tags custom` to bake ./builtin/{mice,pads}/*.png into the exe.
 //
-//go:embed mouse.png
-var embeddedMouse []byte
+//go:embed builtin
+var builtinFS embed.FS

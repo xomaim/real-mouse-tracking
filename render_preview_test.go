@@ -8,7 +8,7 @@ import (
 )
 
 func TestPreview(t *testing.T) {
-	data, _ := os.ReadFile("mouse.png")
+	data, _ := os.ReadFile("builtin/mice/aerox3.png")
 	for _, bg := range []string{"black", "green"} {
 		cfg := defaultConfig()
 		cfg.BG = bg

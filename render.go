@@ -54,11 +54,12 @@ type Renderer struct {
 	padRGB                 [3]float64
 	pxPerCount             float64
 	sp                     int // shadow padding
+	regions                [5][4]float64
 }
 
 // button highlight regions in normalised sprite coords: x0,y0,x1,y1
 // 0=left 1=wheel 2=right 3=back(side) 4=forward(side)
-var regions = [5][4]float64{
+var defaultRegions = [5][4]float64{
 	{0.07, 0.03, 0.49, 0.40},
 	{0.42, 0.09, 0.58, 0.26},
 	{0.51, 0.03, 0.93, 0.40},
@@ -111,7 +112,7 @@ func fallbackMouse() *image.NRGBA {
 }
 
 func NewRenderer(cfg Config, src *image.NRGBA) *Renderer {
-	r := &Renderer{src: src, padRGB: [3]float64{253, 134, 15}}
+	r := &Renderer{src: src, padRGB: [3]float64{253, 134, 15}, regions: defaultRegions}
 	r.Layout(cfg)
 	return r
 }
@@ -409,7 +410,7 @@ func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow 
 			amt = wheelGlow * 0.45
 		}
 		if amt > 0 {
-			g := regions[b]
+			g := r.regions[b]
 			hl = append(hl, box{int(g[0] * float64(r.sw)), int(g[1] * float64(r.sh)), int(g[2] * float64(r.sw)), int(g[3] * float64(r.sh)), amt})
 		}
 	}
@@ -493,5 +494,14 @@ func (r *Renderer) Ink(dst, mask []byte, x0, y0, w, h int, R, G, B float64) {
 			dst[i+2] = clamp8(R*c + float64(dst[i+2])*inv)
 			dst[i+3] = clamp8(255*c + float64(dst[i+3])*inv)
 		}
+	}
+}
+
+// SetRegions picks the click-highlight areas for a mouse skin.
+func (r *Renderer) SetRegions(name string) {
+	if g, ok := knownRegions[name]; ok {
+		r.regions = g
+	} else {
+		r.regions = defaultRegions
 	}
 }

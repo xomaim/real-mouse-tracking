@@ -2,4 +2,6 @@
 
 package main
 
-var embeddedMouse []byte
+import "embed"
+
+var builtinFS embed.FS

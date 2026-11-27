@@ -45,7 +45,36 @@ type App struct {
 	SetTop     func(bool)
 }
 
-var knownLengths = map[string]float64{"aerox3": 120.6, "basic": 120}
+var knownLengths = map[string]float64{"aerox3": 120.6, "wallhack-m001": 121, "basic": 120}
+
+// per-mouse click areas (see regions in render.go for the order)
+var knownRegions = map[string][5][4]float64{
+	"wallhack-m001": {
+		{0.10, 0.00, 0.495, 0.47},
+		{0.40, 0.08, 0.60, 0.30},
+		{0.505, 0.00, 0.90, 0.47},
+		{0.00, 0.45, 0.09, 0.60},
+		{0.00, 0.30, 0.09, 0.44},
+	},
+}
+
+func builtinList(kind string) []string {
+	var out []string
+	es, _ := builtinFS.ReadDir("builtin/" + kind)
+	for _, e := range es {
+		n := strings.ToLower(e.Name())
+		out = append(out, strings.TrimSuffix(n, filepath.Ext(n)))
+	}
+	return out
+}
+
+func builtinFile(kind, name string) []byte {
+	b, err := builtinFS.ReadFile("builtin/" + kind + "/" + name + ".png")
+	if err != nil {
+		return nil
+	}
+	return b
+}
 
 var padColors = map[string][3]float64{
 	"orange": {253, 134, 15}, "black": {24, 24, 27}, "white": {232, 232, 228},
@@ -80,6 +109,7 @@ func NewApp(dir string) *App {
 	img, l := a.loadMouse(c.Mouse)
 	c.MouseL = l
 	a.rd = NewRenderer(*c, img)
+	a.rd.SetRegions(c.Mouse)
 	a.applyPad()
 	a.rd.Layout(*c)
 	a.Log = []string{"Console ready. Type /help for commands. F8 or Esc closes."}
@@ -128,13 +158,9 @@ func findFile(dir, name string) string {
 }
 
 func (a *App) mice() []string {
-	l := []string{}
-	if len(embeddedMouse) > 0 {
-		l = append(l, "aerox3")
-	}
-	l = append(l, "basic")
+	l := append(builtinList("mice"), "basic")
 	for _, f := range listFiles(filepath.Join(a.dir, "skins", "mice")) {
-		if f != "aerox3" && f != "basic" {
+		if !contains(l, f) {
 			l = append(l, f)
 		}
 	}
@@ -147,7 +173,13 @@ func (a *App) pads() []string {
 		l = append(l, k)
 	}
 	sort.Strings(l)
-	return append(l, listFiles(filepath.Join(a.dir, "skins", "pads"))...)
+	l = append(l, builtinList("pads")...)
+	for _, f := range listFiles(filepath.Join(a.dir, "skins", "pads")) {
+		if !contains(l, f) {
+			l = append(l, f)
+		}
+	}
+	return l
 }
 
 func (a *App) loadMouse(name string) (*image.NRGBA, float64) {
@@ -163,8 +195,8 @@ func (a *App) loadMouse(name string) (*image.NRGBA, float64) {
 			return loadMouseImage(b), length
 		}
 	}
-	if name == "aerox3" && len(embeddedMouse) > 0 {
-		return loadMouseImage(embeddedMouse), length
+	if b := builtinFile("mice", name); b != nil {
+		return loadMouseImage(b), length
 	}
 	return fallbackMouse(), length
 }
@@ -187,6 +219,10 @@ func (a *App) applyPad() {
 			a.rd.SetPad(padColors["orange"], loadMouseImage(b))
 			return
 		}
+	}
+	if b := builtinFile("pads", name); b != nil {
+		a.rd.SetPad(padColors["orange"], loadMouseImage(b))
+		return
 	}
 	a.rd.SetPad(padColors["orange"], nil)
 }
@@ -369,6 +405,7 @@ func (a *App) Exec(line string) {
 		a.cfg.Mouse = arg
 		img, l := a.loadMouse(arg)
 		a.rd.src, a.cfg.MouseL = img, l
+		a.rd.SetRegions(arg)
 		a.relayout()
 		a.say("Mouse: %s (%.0f mm)", arg, l)
 	case "pad", "pads", "mousepad":
