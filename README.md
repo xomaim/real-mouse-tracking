@@ -19,6 +19,8 @@ Click the window, press **F8**, and type:
 | `/mouselen <mm>` | real length of the current mouse |
 | `/size mouse <x>` | mouse bigger or smaller: `1.5`, `+`, `-`, `reset` |
 | `/size small\|medium\|large\|huge\|<px>` | window size |
+| `/keyboard tkl\|60\|off` | live keyboard beside the pad (keys light up as you press them) |
+| `/bungee on\|off` | mouse bungee with a cable that follows the mouse |
 | `/bg transparent\|green\|black` | background |
 | `/smooth <0-0.9>` | smoothing (0 = instant) |
 | `/top on\|off`, `/center`, `/reset`, `/skins`, `/exit` | |
@@ -31,6 +33,8 @@ Up and down arrows go through command history. Esc closes the console. Right-cli
 - `skins/pads/<name>.png`: a top-down pad image. Its shape sets the pad's aspect ratio.
 
 The file name becomes the skin name (`/mouse <name>`).
+
+> ⚠️ The keyboard shows every key you press. Turn it off (`/keyboard off`) before typing passwords on stream.
 
 ## OBS
 Add a **Window Capture** of "Real Mouse Tracker" (method: *Windows 10 (1903 and up)*). Use `/bg green` and add a *Chroma Key* filter.

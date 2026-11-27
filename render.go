@@ -29,6 +29,8 @@ type Config struct {
 	Mouse      string             `json:"mouse"`
 	Pad        string             `json:"pad"`
 	MouseLens  map[string]float64 `json:"mouse_lengths_mm"`
+	Keyboard   string             `json:"keyboard"` // off | 60 | tkl
+	Bungee     bool               `json:"bungee"`
 	ReturnMs   int                `json:"return_to_centre_ms"`
 	IdleMs     int                `json:"idle_before_return_ms"`
 	X          int                `json:"x"`
@@ -60,6 +62,12 @@ type Renderer struct {
 	pxPerCount             float64
 	sp                     int // shadow padding
 	regions                [5][4]float64
+	Keys                   []KeyRect
+	KeyDown                [256]bool
+	LabelMask              []byte // keycap legends, baked by the platform layer (GDI)
+	kbU                    float64
+	kbX, kbY, kbW, kbH     int
+	cov                    []float32
 }
 
 // button highlight regions in normalised sprite coords: x0,y0,x1,y1
@@ -130,8 +138,17 @@ func (r *Renderer) Layout(cfg Config) {
 	}
 	r.padW = cfg.PadPx
 	r.padH = int(math.Round(float64(cfg.PadPx) / aspect))
-	r.padX, r.padY = margin, margin
-	r.W, r.H = r.padW+2*margin, r.padH+2*margin
+	r.kbW, r.kbH = r.layoutKeyboard()
+	gap := 0
+	if r.kbW > 0 {
+		gap = int(r.kbU * 1.2)
+	}
+	inner := max(r.padH, r.kbH)
+	r.padX, r.padY = margin+r.kbW+gap, margin+(inner-r.padH)/2
+	r.kbX, r.kbY = margin, margin+(inner-r.kbH)*6/10
+	r.placeKeyboard()
+	r.W, r.H = r.padX+r.padW+margin, inner+2*margin
+	r.LabelMask = nil
 	r.pxPerMM = float64(r.padW) / cfg.PadW
 	r.pxPerCount = r.pxPerMM * 25.4 / refDPI
 	if cfg.Calibrated && cfg.RangeX > 0 && cfg.RangeY > 0 {
@@ -250,6 +267,7 @@ func (r *Renderer) buildBase() {
 			}
 		}
 	}
+	r.drawKeyboardBase(b)
 	r.base = b
 }
 
@@ -373,6 +391,11 @@ func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow,
 	copy(dst, r.base)
 	cx := float64(r.padX) + float64(r.padW)/2 + mx
 	cy := float64(r.padY) + float64(r.padH)/2 + my
+	r.drawKeysLive(dst)
+	if r.cfg.Bungee {
+		r.drawCable(dst, cx, cy)
+		r.drawBungee(dst)
+	}
 	ox := int(math.Round(cx - float64(r.sw)/2))
 	oy := int(math.Round(cy - float64(r.sh)/2))
 	W := r.W

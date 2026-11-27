@@ -166,3 +166,11 @@ const (
 	wmChar      = 0x0102
 	wmNcLDblClk = 0x00A3
 )
+
+const rimTypeKeyboard = 1
+
+type rawKeyboard struct {
+	MakeCode, Flags, Reserved, VKey uint16
+	Message                         uint32
+	Extra                           uint32
+}

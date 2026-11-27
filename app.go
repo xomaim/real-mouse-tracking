@@ -427,6 +427,8 @@ func (a *App) Exec(line string) {
 			"/mouselen <mm>      length of the current mouse",
 			"/size mouse <x>     mouse bigger/smaller: 1.5, +, -, reset",
 			"/size small|medium|large|huge|<px>   window size",
+			"/keyboard tkl|60|off  show a live keyboard",
+			"/bungee on|off      mouse bungee + cable",
 			"/bg transparent|green|black",
 			"/smooth <0-0.9>     0 = instant",
 			"/top on|off         always on top",
@@ -484,6 +486,30 @@ func (a *App) Exec(line string) {
 		a.cfg.DPI = n
 		a.Save()
 		a.say("DPI %d: mouse moves %.2fx as fast as at 800.", n, float64(n)/refDPI)
+	case "keyboard", "kb":
+		switch arg {
+		case "off", "60", "tkl":
+		case "on", "":
+			arg = "tkl"
+		default:
+			a.say("Usage: /keyboard tkl|60|off")
+			return
+		}
+		a.cfg.Keyboard = arg
+		a.relayout()
+		if arg == "off" {
+			a.say("Keyboard hidden.")
+		} else {
+			a.say("Keyboard: %s. Heads up: it shows every key you press, so hide it (/keyboard off) before typing passwords on stream.", arg)
+		}
+	case "bungee", "cable", "wired":
+		a.cfg.Bungee = arg != "off"
+		a.relayout()
+		if a.cfg.Bungee {
+			a.say("Bungee + cable on.")
+		} else {
+			a.say("Bungee off (wireless look).")
+		}
 	case "idle":
 		ms, err := strconv.Atoi(arg)
 		if err != nil || ms < 50 || ms > 5000 {
@@ -604,4 +630,13 @@ func contains(l []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// KeyEvent lights keys on the on-screen keyboard (vk = Windows virtual-key code).
+func (a *App) KeyEvent(vk int, down bool) bool {
+	if vk < 0 || vk > 255 || a.cfg.Keyboard == "" || a.cfg.Keyboard == "off" || a.rd.KeyDown[vk] == down {
+		return false
+	}
+	a.rd.KeyDown[vk] = down
+	return true
 }

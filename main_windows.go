@@ -56,6 +56,34 @@ func makeSurface() {
 	pSelectObject.Call(textDC, font)
 	pSetTextColor.Call(textDC, 0xFFFFFF)
 	pSetBkMode.Call(textDC, 1)
+	bakeKeyLabels()
+}
+
+// keycap legends: drawn once with GDI into a coverage mask the renderer reuses
+func bakeKeyLabels() {
+	rd := app.rd
+	if len(rd.Keys) == 0 {
+		rd.LabelMask = nil
+		return
+	}
+	u := rd.kbU
+	f, _, _ := pCreateFontW.Call(uintptr(-int32(u*0.3)), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, uintptr(unsafe.Pointer(u16("Segoe UI"))))
+	old, _, _ := pSelectObject.Call(textDC, f)
+	clear(tbits)
+	for _, k := range rd.Keys {
+		if k.Label != "" {
+			text(int(k.X+u*0.2), int(k.Y+u*0.14), k.Label)
+		}
+	}
+	pGdiFlush.Call()
+	m := make([]byte, rd.W*rd.H)
+	for i := range m {
+		m[i] = tbits[i*4+1]
+	}
+	rd.LabelMask = m
+	clear(tbits)
+	pSelectObject.Call(textDC, old)
+	pDeleteObject.Call(f)
 }
 
 func relayoutWindow() {
@@ -190,6 +218,11 @@ func showMenu() {
 	for i, v := range []string{"transparent", "green", "black"} {
 		add(bs, 400+i, v, app.cfg.BG == v)
 	}
+	ks := sub("Keyboard")
+	for i, v := range []string{"off", "60", "tkl"} {
+		add(ks, 450+i, v, app.cfg.Keyboard == v || (v == "off" && app.cfg.Keyboard == ""))
+	}
+	add(m, 460, "Bungee + cable", app.cfg.Bungee)
 	sep()
 	add(m, 500, "Calibrate (learn my pad room)", false)
 	add(m, 510, "Console   F8", false)
@@ -213,6 +246,14 @@ func showMenu() {
 		app.Exec("/size " + []string{"small", "medium", "large", "huge"}[n-300])
 	case n >= 400 && n < 403:
 		app.Exec("/bg " + []string{"transparent", "green", "black"}[n-400])
+	case n >= 450 && n < 453:
+		app.Exec("/keyboard " + []string{"off", "60", "tkl"}[n-450])
+	case n == 460:
+		if app.cfg.Bungee {
+			app.Exec("/bungee off")
+		} else {
+			app.Exec("/bungee on")
+		}
 	case n == 500:
 		app.Exec("/calibrate")
 	case n == 510:
@@ -250,6 +291,31 @@ func wndProc(h uintptr, m uint32, wp, lp uintptr) uintptr {
 		var ri rawInput
 		sz := uint32(unsafe.Sizeof(ri))
 		pGetRawInputData.Call(lp, ridInput, ptr(&ri), ptr(&sz), unsafe.Sizeof(ri.Header))
+		if ri.Header.Type == rimTypeKeyboard {
+			kb := (*rawKeyboard)(unsafe.Pointer(&ri.Mouse))
+			vk := int(kb.VKey)
+			e0 := kb.Flags&2 != 0
+			switch vk { // split generic modifiers into left/right
+			case 0x10:
+				vk = 0xA0
+				if kb.MakeCode == 0x36 {
+					vk = 0xA1
+				}
+			case 0x11:
+				vk = 0xA2
+				if e0 {
+					vk = 0xA3
+				}
+			case 0x12:
+				vk = 0xA4
+				if e0 {
+					vk = 0xA5
+				}
+			}
+			if app.KeyEvent(vk, kb.Flags&1 == 0) {
+				dirty = true
+			}
+		}
 		if ri.Header.Type == rimTypeMouse {
 			mm := ri.Mouse
 			if mm.Flags&1 == 0 && (mm.LastX != 0 || mm.LastY != 0) {
@@ -356,8 +422,11 @@ func main() {
 	textDC, _, _ = pCreateCompatibleDC.Call(0)
 	makeSurface()
 
-	dev := rawInputDevice{UsagePage: 1, Usage: 2, Flags: ridevInputSink, Target: hwnd}
-	pRegisterRawInputDevices.Call(ptr(&dev), 1, unsafe.Sizeof(dev))
+	devs := [2]rawInputDevice{
+		{UsagePage: 1, Usage: 2, Flags: ridevInputSink, Target: hwnd}, // mouse
+		{UsagePage: 1, Usage: 6, Flags: ridevInputSink, Target: hwnd}, // keyboard (only drawn if enabled)
+	}
+	pRegisterRawInputDevices.Call(ptr(&devs[0]), 2, unsafe.Sizeof(devs[0]))
 
 	paint()
 	pShowWindow.Call(hwnd, 5)
