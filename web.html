@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mouse Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: premium esports peripheral HUD — quiet, precise, dark.
+   IDEA: a stream overlay / mouse-cam that mirrors your real hand.
+   PICTURE: huge orange cloth pad from above, ultralight honeycomb mouse riding on it.
+   COLOUR and TYPE: near-black room, saturated orange pad, white RGB-ish accent; Chakra Petch + Inter.
+   LAYOUT: full-bleed stage, slim HUD bar top, settings drawer bottom-right. */
+:root{color-scheme:dark;--bg:#07080a;--ink:#e9ecef;--dim:#8a929c;--acc:#ff7a1a;--panel:rgba(18,20,24,.86)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(ellipse at 50% 40%,#15171b 0,#07080a 70%);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow:hidden;user-select:none}
+#stage{position:fixed;inset:0;display:grid;place-items:center;cursor:crosshair}
+#pad{position:relative;width:min(92vw,150vh);height:min(78vh,48vw);border-radius:clamp(18px,2.4vw,36px);
+ background:
+  radial-gradient(ellipse at 50% 45%,rgba(255,200,140,.22),transparent 65%),
+  repeating-linear-gradient(0deg,rgba(0,0,0,.05) 0 1px,transparent 1px 3px),
+  repeating-linear-gradient(90deg,rgba(255,255,255,.045) 0 1px,transparent 1px 3px),
+  linear-gradient(160deg,#ff8a2a,#f26508 60%,#d9530a);
+ box-shadow:0 40px 90px rgba(0,0,0,.7),0 0 0 3px #b8460a inset,0 0 0 5px rgba(255,170,90,.35) inset,0 0 120px rgba(255,110,20,.12)}
+#pad::after{content:"";position:absolute;inset:0;border-radius:inherit;opacity:.35;mix-blend-mode:multiply;pointer-events:none;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .3 0 0 0 0 .1 0 0 0 .5 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+#mouse{position:absolute;left:0;top:0;width:var(--mw);height:calc(var(--mw)*1.95);will-change:transform;z-index:2}
+#mouse svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 18px 14px rgba(60,20,0,.55)) drop-shadow(0 4px 3px rgba(0,0,0,.45))}
+.btn{transition:transform 60ms ease-out,filter 60ms}
+.btn.on{filter:brightness(1.9)}
+#lb.on{transform:translateY(3px) scale(.985)}#rb.on{transform:translateY(3px) scale(.985)}
+.side.on{transform:translateX(2px)}
+#wheelg.on{filter:brightness(1.6)}
+.hud{position:fixed;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;z-index:5;max-width:96vw}
+.chip{background:var(--panel);border:1px solid #23262c;border-radius:999px;padding:6px 14px;font:500 13px "Chakra Petch",sans-serif;letter-spacing:.02em;backdrop-filter:blur(8px);white-space:nowrap}
+.chip b{color:var(--acc);font-weight:700}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:7px;vertical-align:1px}
+.live .dot{background:#3dff8a;box-shadow:0 0 8px #3dff8a}
+#cta{position:fixed;left:50%;bottom:6vh;transform:translateX(-50%);z-index:5;background:var(--panel);border:1px solid #2a2d33;padding:14px 22px;border-radius:14px;text-align:center;font-size:14px;color:var(--dim);max-width:92vw}
+#cta strong{display:block;color:var(--ink);font:700 18px "Chakra Petch",sans-serif;margin-bottom:2px}
+.locked #cta{opacity:0;pointer-events:none;transition:opacity .3s}
+#gear{position:fixed;right:14px;bottom:14px;z-index:6;width:44px;height:44px;border-radius:12px;border:1px solid #2a2d33;background:var(--panel);color:var(--ink);font-size:20px;cursor:pointer}
+#gear:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#panel{position:fixed;right:14px;bottom:68px;z-index:6;width:min(340px,92vw);background:var(--panel);border:1px solid #2a2d33;border-radius:16px;padding:18px;backdrop-filter:blur(10px);display:none}
+#panel.open{display:block}
+#panel h2{margin:0 0 10px;font:700 17px "Chakra Petch",sans-serif}
+label{display:block;font-size:13px;color:var(--dim);margin:12px 0 4px}
+label span{float:right;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+input[type=text]{width:100%;font-size:16px;background:#0e1013;border:1px solid #2a2d33;color:var(--ink);border-radius:8px;padding:8px}
+.row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.row button{flex:1;min-height:40px;border-radius:10px;border:1px solid #2f333a;background:#16191d;color:var(--ink);font:600 13px Inter,sans-serif;cursor:pointer}
+.row button.pri{background:var(--acc);border-color:var(--acc);color:#1a0b00}
+.note{font-size:12px;color:var(--dim);margin-top:10px}
+@media (prefers-reduced-motion:reduce){.btn{transition:none}}
+@media(max-width:600px){.chip{font-size:12px;padding:5px 10px}}
+</style>
+</head>
+<body>
+<div id="stage">
+ <div id="pad">
+  <div id="mouse">
+  <svg viewBox="0 0 200 390" aria-label="Ultralight honeycomb gaming mouse, top view">
+   <defs>
+    <pattern id="hex" width="17.32" height="30" patternUnits="userSpaceOnUse" patternTransform="scale(.62)">
+     <path d="M8.66 0 17.32 5v10L8.66 20 0 15V5zM8.66 20v10M0 15l-8.66 5M17.32 15l8.66 5" fill="#020203" stroke="none"/>
+    </pattern>
+    <radialGradient id="shell" cx="45%" cy="45%" r="70%">
+     <stop offset="0" stop-color="#3a3d42"/><stop offset=".55" stop-color="#1b1d20"/><stop offset="1" stop-color="#08090a"/>
+    </radialGradient>
+    <linearGradient id="btnL" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b3e44"/><stop offset="1" stop-color="#151619"/></linearGradient>
+    <linearGradient id="btnR" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#34373c"/><stop offset="1" stop-color="#121315"/></linearGradient>
+    <linearGradient id="spec" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="#fff" stop-opacity=".16"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="rgb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff3d6e"/><stop offset=".5" stop-color="#8a5cff"/><stop offset="1" stop-color="#26d0ff"/></linearGradient>
+    <clipPath id="body"><path id="bodyPath" d="M100 6C150 6 182 40 186 110 190 180 188 250 178 300 168 350 140 384 100 384 60 384 32 350 22 300 12 250 10 180 14 110 18 40 50 6 100 6Z"/></clipPath>
+    <pattern id="wheelTex" width="10" height="6" patternUnits="userSpaceOnUse"><rect width="10" height="3" fill="#2b2d31"/><rect y="3" width="10" height="3" fill="#0b0c0d"/></pattern>
+   </defs>
+   <!-- base / skirt -->
+   <use href="#bodyPath" fill="#050506" transform="translate(0 3)"/>
+   <use href="#bodyPath" fill="url(#shell)"/>
+   <!-- RGB underglow band, seen through rear -->
+   <g clip-path="url(#body)">
+    <rect x="0" y="205" width="200" height="185" fill="url(#rgb)" opacity=".35" id="glow"/>
+    <!-- honeycomb palm shell -->
+    <rect x="0" y="150" width="200" height="240" fill="url(#hex)" opacity=".95"/>
+    <!-- honeycomb in buttons too -->
+    <rect x="0" y="0" width="200" height="150" fill="url(#hex)" opacity=".4"/>
+    <!-- specular sweep -->
+    <rect x="0" y="0" width="200" height="390" fill="url(#spec)"/>
+    <!-- PCB hint visible inside cells -->
+    <rect x="70" y="230" width="60" height="70" rx="6" fill="#0e3b2a" opacity=".25"/>
+   </g>
+   <!-- left button -->
+   <g id="lb" class="btn">
+    <path d="M97 14C60 15 32 40 24 100L22 160 97 160Z" fill="url(#btnL)" stroke="#000" stroke-width="1.5"/>
+    <path d="M97 14C60 15 32 40 24 100L22 160 97 160Z" fill="url(#hex)" opacity=".55"/>
+    <path d="M90 22C62 26 40 48 33 96" stroke="#fff" stroke-opacity=".12" stroke-width="3" fill="none" stroke-linecap="round"/>
+   </g>
+   <!-- right button -->
+   <g id="rb" class="btn">
+    <path d="M103 14C140 15 168 40 176 100L178 160 103 160Z" fill="url(#btnR)" stroke="#000" stroke-width="1.5"/>
+    <path d="M103 14C140 15 168 40 176 100L178 160 103 160Z" fill="url(#hex)" opacity=".55"/>
+   </g>
+   <!-- centre channel -->
+   <rect x="96" y="12" width="8" height="150" fill="#030304"/>
+   <!-- scroll wheel -->
+   <g id="wheelg" class="btn">
+    <rect x="88" y="44" width="24" height="50" rx="11" fill="#050506"/>
+    <svg x="91" y="47" width="18" height="44" viewBox="0 0 18 44"><rect id="wheel" y="-12" width="18" height="70" fill="url(#wheelTex)"/></svg>
+    <rect x="91" y="47" width="18" height="44" rx="8" fill="none" stroke="#000" stroke-width="2"/>
+    <rect x="91" y="47" width="18" height="44" rx="8" fill="url(#spec)" opacity=".8"/>
+   </g>
+   <!-- CPI button -->
+   <rect x="93" y="108" width="14" height="22" rx="4" fill="#1c1e21" stroke="#000"/>
+   <!-- side buttons (left side) -->
+   <g id="sb4" class="btn side"><rect x="6" y="138" width="9" height="40" rx="4" fill="#26282c" stroke="#000"/></g>
+   <g id="sb5" class="btn side"><rect x="6" y="184" width="9" height="40" rx="4" fill="#26282c" stroke="#000"/></g>
+   <!-- rim highlight -->
+   <use href="#bodyPath" fill="none" stroke="#5a5e66" stroke-opacity=".45" stroke-width="1.6"/>
+  </svg>
+  </div>
+ </div>
+</div>
+
+<div class="hud">
+ <div class="chip" id="status"><span class="dot"></span>Not tracking</div>
+ <div class="chip">X <b id="cx">0</b> · Y <b id="cy">0</b></div>
+ <div class="chip">Speed <b id="spd">0</b> px/s</div>
+ <div class="chip" id="src">Source: browser</div>
+</div>
+
+<div id="cta"><strong>Click the pad to start tracking</strong>Your cursor is locked and raw movement drives the mouse. Esc releases. R recentres.</div>
+
+<button id="gear" aria-label="Settings" aria-expanded="false">⚙</button>
+<div id="panel" role="dialog" aria-label="Calibration">
+ <h2>Calibration</h2>
+ <label for="sens">Sensitivity <span id="sensV"></span></label>
+ <input id="sens" type="range" min="0.05" max="3" step="0.05">
+ <label for="smooth">Smoothing <span id="smoothV"></span></label>
+ <input id="smooth" type="range" min="0" max="0.9" step="0.05">
+ <label for="size">Mouse size <span id="sizeV"></span></label>
+ <input id="size" type="range" min="8" max="22" step="0.5">
+ <label for="tilt">Yaw follows movement <span id="tiltV"></span></label>
+ <input id="tilt" type="range" min="0" max="8" step="0.5">
+ <label for="ws">Companion app (global tracking while gaming)</label>
+ <input id="ws" type="text" value="ws://localhost:8765" spellcheck="false">
+ <div class="row">
+  <button id="wsBtn">Connect companion</button>
+  <button id="center">Recentre</button>
+  <button id="auto" class="pri">Auto-calibrate</button>
+ </div>
+ <p class="note" id="calNote">Auto-calibrate: lock the cursor, then sweep your real mouse from the left edge of your physical pad to the right edge within 4 seconds.</p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const pad=$('pad'),mouse=$('mouse'),wheel=$('wheel');
+let S={sens:.6,smooth:.35,size:13,tilt:3};
+try{Object.assign(S,JSON.parse(localStorage.getItem('mt-settings')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('mt-settings',JSON.stringify(S))}catch(e){}};
+
+// target (raw) and rendered position, in pad px relative to centre
+let tx=0,ty=0,rx=0,ry=0,yaw=0,wheelOff=0,lastT=performance.now(),spd=0,src='browser';
+let calib=null;
+
+function bounds(){
+ const pw=pad.clientWidth,ph=pad.clientHeight,mw=mouse.offsetWidth,mh=mouse.offsetHeight,m=14;
+ return {hx:pw/2-mw/2-m,hy:ph/2-mh/2-m,pw,ph,mw,mh};
+}
+function move(dx,dy){
+ if(calib){calib.sum+=dx;}
+ tx+=dx*S.sens;ty+=dy*S.sens;
+ const b=bounds();tx=Math.max(-b.hx,Math.min(b.hx,tx));ty=Math.max(-b.hy,Math.min(b.hy,ty));
+}
+function frame(t){
+ const dt=Math.max(1,t-lastT);lastT=t;
+ const k=1-Math.pow(S.smooth,dt/16.7*1.6); // frame-rate independent lerp; smooth=0 → instant
+ const px=rx,py=ry;
+ rx+=(tx-rx)*k;ry+=(ty-ry)*k;
+ const vx=(rx-px)/dt*1000;
+ spd=spd*.85+Math.hypot(rx-px,ry-py)/dt*1000*.15;
+ yaw+=((Math.max(-1,Math.min(1,vx/1500)))*S.tilt-yaw)*.15;
+ const b=bounds();
+ mouse.style.transform=`translate(${b.pw/2-b.mw/2+rx}px,${b.ph/2-b.mh/2+ry}px) rotate(${yaw}deg)`;
+ $('cx').textContent=Math.round(rx);$('cy').textContent=Math.round(-ry);$('spd').textContent=Math.round(spd);
+ requestAnimationFrame(frame);
+}
+
+// buttons
+const map={0:'lb',2:'rb',1:'wheelg',3:'sb5',4:'sb4'};
+function press(b,on){const el=$(map[b]);if(el)el.classList.toggle('on',on)}
+function scroll(dy){wheelOff=(wheelOff+(dy>0?3:-3)*Math.min(4,Math.ceil(Math.abs(dy)/60)))%6;wheel.setAttribute('y',-12+((wheelOff%6)+6)%6);
+ $('wheelg').classList.add('on');clearTimeout(scroll.t);scroll.t=setTimeout(()=>$('wheelg').classList.remove('on'),90)}
+
+// pointer lock
+const stage=$('stage');
+stage.addEventListener('click',async()=>{
+ if(document.pointerLockElement)return;
+ try{await stage.requestPointerLock({unadjustedMovement:true})}catch(e){try{await stage.requestPointerLock()}catch(e2){}}
+});
+document.addEventListener('pointerlockchange',()=>{
+ const on=document.pointerLockElement===stage;document.body.classList.toggle('locked',on);
+ setStatus(on?'Tracking (browser)':(ws&&ws.readyState===1?'Tracking (companion)':'Not tracking'),on||(ws&&ws.readyState===1));
+});
+document.addEventListener('pointerlockerror',()=>setStatus('Pointer lock refused',false));
+document.addEventListener('mousemove',e=>{if(document.pointerLockElement===stage)move(e.movementX,e.movementY)});
+document.addEventListener('mousedown',e=>{if(document.pointerLockElement===stage||e.target.closest('#stage'))press(e.button,true);if(e.button>2)e.preventDefault()});
+document.addEventListener('mouseup',e=>{press(e.button,false);if(e.button>2)e.preventDefault()});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('#stage'))e.preventDefault()});
+document.addEventListener('wheel',e=>{if(document.pointerLockElement===stage||e.target.closest('#stage')){e.preventDefault();scroll(e.deltaY)}},{passive:false});
+document.addEventListener('keydown',e=>{if(e.key==='r'||e.key==='R'){tx=ty=0}});
+window.addEventListener('blur',()=>[0,1,2,3,4].forEach(b=>press(b,false)));
+
+function setStatus(txt,live){const s=$('status');s.innerHTML='<span class="dot"></span>';s.append(txt);s.classList.toggle('live',!!live)}
+
+// companion websocket
+let ws=null;
+$('wsBtn').onclick=()=>{
+ if(ws){ws.close();return}
+ try{ws=new WebSocket($('ws').value.trim())}catch(e){setStatus('Bad companion address',false);ws=null;return}
+ $('wsBtn').textContent='Connecting…';
+ ws.onopen=()=>{src='companion';$('src').textContent='Source: companion';$('wsBtn').textContent='Disconnect';setStatus('Tracking (companion)',true)};
+ ws.onclose=ws.onerror=()=>{ws=null;src='browser';$('src').textContent='Source: browser';$('wsBtn').textContent='Connect companion';
+  if(!document.pointerLockElement)setStatus('Companion not reachable',false)};
+ ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
+  if(m.t==='m')move(+m.dx||0,+m.dy||0);
+  else if(m.t==='b')press(+m.b,!!m.down);
+  else if(m.t==='w')scroll(-(+m.dy||0)*100);
+ };
+};
+
+// built-in companion (served by the .exe): auto-connect via Server-Sent Events
+if(location.protocol.startsWith('http')&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+ const es=new EventSource('/events');
+ es.onopen=()=>{src='companion';$('src').textContent='Source: desktop app';setStatus('Tracking (desktop app, global)',true);document.body.classList.add('locked')};
+ es.onerror=()=>{$('src').textContent='Source: browser';setStatus('Desktop app disconnected',false);document.body.classList.remove('locked')};
+ es.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
+  if(m.t==='m')move(+m.dx||0,+m.dy||0);else if(m.t==='b')press(+m.b,!!m.down);else if(m.t==='w')scroll(-(+m.dy||0)*100)};
+ ws={readyState:1,close(){}};
+}
+// settings UI
+const bind=(id,fmt)=>{const el=$(id),v=$(id+'V');el.value=S[id];const u=()=>{S[id]=+el.value;v.textContent=fmt(S[id]);apply();save()};el.oninput=u;u()};
+function apply(){mouse.style.setProperty('--mw',`calc(${S.size} * min(1vw,1.6vh))`)}
+bind('sens',v=>v.toFixed(2)+'×');bind('smooth',v=>v===0?'off':Math.round(v*100)+'%');bind('size',v=>v.toFixed(1));bind('tilt',v=>v+'°');
+$('gear').onclick=()=>{const o=$('panel').classList.toggle('open');$('gear').setAttribute('aria-expanded',o)};
+$('center').onclick=()=>{tx=ty=0};
+$('auto').onclick=e=>{
+ e.stopPropagation();
+ if(!document.pointerLockElement&&!(ws&&ws.readyState===1)){$('calNote').textContent='Lock the cursor first (click the pad), then open settings with the gear… or press C while tracking.';return}
+ startCal();
+};
+function startCal(){
+ tx=ty=0;calib={sum:0};$('calNote').textContent='Sweep now: left edge → right edge of your real pad…';
+ setTimeout(()=>{const counts=Math.abs(calib.sum);calib=null;
+  if(counts<50){$('calNote').textContent='Too little movement detected — try again.';return}
+  const b=bounds();S.sens=Math.min(3,Math.max(.05,(b.pw-b.mw-28)/counts));$('sens').value=S.sens;$('sens').oninput();
+  $('calNote').textContent=`Done: ${counts} counts across your pad → sensitivity ${S.sens.toFixed(2)}×.`;tx=ty=0},4000);
+}
+document.addEventListener('keydown',e=>{if((e.key==='c'||e.key==='C')&&(document.pointerLockElement||ws))startCal()});
+
+new ResizeObserver(()=>move(0,0)).observe(pad);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
