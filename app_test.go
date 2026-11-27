@@ -40,7 +40,7 @@ func TestCalibrationAndConsole(t *testing.T) {
 	// snapshot with console overlay panel
 	a.Exec("/pad orange")
 	buf := make([]byte, a.rd.W*a.rd.H*4)
-	a.rd.Frame(buf, 0, 0, [5]bool{}, 0)
+	a.rd.Frame(buf, 0, 0, [5]bool{}, 0, 0)
 	a.rd.Panel(buf, a.rd.padX+10, a.rd.padY+10, a.rd.padW-20, 200, 0.9)
 	img := image.NewNRGBA(image.Rect(0, 0, a.rd.W, a.rd.H))
 	for i := 0; i < a.rd.W*a.rd.H; i++ {

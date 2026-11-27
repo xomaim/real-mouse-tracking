@@ -15,7 +15,7 @@ func TestPreview(t *testing.T) {
 		cfg.PadPx = 700
 		r := NewRenderer(cfg, loadMouseImage(data))
 		buf := make([]byte, r.W*r.H*4)
-		r.Frame(buf, 120, -40, [5]bool{true, false, false, false, false}, 0)
+		r.Frame(buf, 120, -40, [5]bool{true, false, false, false, false}, 0, 0)
 		img := image.NewNRGBA(image.Rect(0, 0, r.W, r.H))
 		for i := 0; i < r.W*r.H; i++ {
 			a := buf[i*4+3]

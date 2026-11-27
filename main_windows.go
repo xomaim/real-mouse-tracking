@@ -145,7 +145,7 @@ func overlays() {
 
 func paint() {
 	glow := maxf(0, 1-float64(time.Since(wheelT))/float64(180*time.Millisecond))
-	app.rd.Frame(bits, app.rx, app.ry, pressed, glow)
+	app.rd.Frame(bits, app.rx, app.ry, pressed, glow, app.Lift())
 	overlays()
 	present()
 }
@@ -384,7 +384,7 @@ func main() {
 			dt := float64(now.Sub(last)) / float64(time.Millisecond)
 			last = now
 			moved := app.Step(dt)
-			busy := app.Console || app.Calib != nil || now.Before(app.ToastUntil) || now.Sub(wheelT) < 200*time.Millisecond
+			busy := app.Lift() > 0 || app.Console || app.Calib != nil || now.Before(app.ToastUntil) || now.Sub(wheelT) < 200*time.Millisecond
 			if moved || dirty || busy {
 				dirty = false
 				if ic, _, _ := pIsIconic.Call(hwnd); ic == 0 {

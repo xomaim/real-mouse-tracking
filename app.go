@@ -34,6 +34,13 @@ type App struct {
 	hist    []string
 	histI   int
 
+	// lift detection: a sensor sends nothing while the mouse is in the air, so
+	// "pushed into an edge, then went quiet" = you lifted and repositioned.
+	lastMove   time.Time
+	edgeX      float64
+	edgeY      float64
+	glideStart time.Time
+
 	Toast      string
 	ToastUntil time.Time
 	Calib      *Calib
@@ -100,6 +107,9 @@ func NewApp(dir string) *App {
 	}
 	if c.MScale <= 0 {
 		c.MScale = 1
+	}
+	if c.LiftMs <= 0 {
+		c.LiftMs = 110
 	}
 	if c.MouseLens == nil {
 		c.MouseLens = map[string]float64{}
@@ -251,19 +261,74 @@ func (a *App) Move(dx, dy int32) {
 		c.xs = append(c.xs, c.x)
 		c.ys = append(c.ys, c.y)
 	}
-	a.tx += float64(dx) * a.rd.pxPerCount
-	a.ty += float64(dy) * a.rd.pxPerCount
+	k := a.rd.pxPerCount * float64(a.cfg.DPI) / refDPI // higher /dpi = faster
+	a.tx += float64(dx) * k
+	a.ty += float64(dy) * k
+	lx, ly := a.rd.Limits()
 	a.clamp()
+	a.lastMove = time.Now()
+	// remember which edge you're pushing into (and forget it when you move away)
+	if dx != 0 {
+		if math.Abs(a.tx) >= 0.88*lx && sign(float64(dx)) == sign(a.tx) {
+			a.edgeX = sign(a.tx)
+		} else if sign(float64(dx)) != a.edgeX {
+			a.edgeX = 0
+		}
+	}
+	if dy != 0 {
+		if math.Abs(a.ty) >= 0.88*ly && sign(float64(dy)) == sign(a.ty) {
+			a.edgeY = sign(a.ty)
+		} else if sign(float64(dy)) != a.edgeY {
+			a.edgeY = 0
+		}
+	}
+}
+
+func sign(v float64) float64 {
+	if v > 0 {
+		return 1
+	}
+	if v < 0 {
+		return -1
+	}
+	return 0
+}
+
+const liftDur = 320 * time.Millisecond
+
+// Lift is 0..1 while the mouse is "in the air" being repositioned.
+func (a *App) Lift() float64 {
+	t := float64(time.Since(a.glideStart)) / float64(liftDur)
+	if t <= 0 || t >= 1 {
+		return 0
+	}
+	return math.Sin(t * math.Pi)
 }
 
 // Step advances smoothing; returns true if the picture changed.
 func (a *App) Step(dtMs float64) bool {
+	now := time.Now()
+	if !a.cfg.NoLift && (a.edgeX != 0 || a.edgeY != 0) && now.Sub(a.lastMove) > time.Duration(a.cfg.LiftMs)*time.Millisecond {
+		// you lifted: put the mouse back where your hand went, the other side of centre
+		lx, ly := a.rd.Limits()
+		if a.edgeX != 0 {
+			a.tx = -a.edgeX * lx * 0.35
+		}
+		if a.edgeY != 0 {
+			a.ty = -a.edgeY * ly * 0.35
+		}
+		a.edgeX, a.edgeY = 0, 0
+		a.glideStart = now
+	}
 	k := 1.0
 	if a.cfg.Smooth > 0 {
 		k = 1 - math.Pow(a.cfg.Smooth, dtMs/16.7*1.6)
 	}
+	if now.Sub(a.glideStart) < liftDur {
+		k = math.Min(k, 1-math.Pow(0.82, dtMs/16.7)) // glide, don't teleport
+	}
 	nx, ny := a.rx+(a.tx-a.rx)*k, a.ry+(a.ty-a.ry)*k
-	ch := math.Abs(nx-a.rx) > 0.01 || math.Abs(ny-a.ry) > 0.01
+	ch := math.Abs(nx-a.rx) > 0.01 || math.Abs(ny-a.ry) > 0.01 || a.Lift() > 0
 	a.rx, a.ry = nx, ny
 	if a.Calib != nil && time.Now().After(a.Calib.until) {
 		a.finishCalib()
@@ -293,7 +358,7 @@ func (a *App) finishCalib() {
 	}
 	rx := pct(c.xs, 0.98) - pct(c.xs, 0.02)
 	ry := pct(c.ys, 0.98) - pct(c.ys, 0.02)
-	min := float64(a.cfg.DPI) / 2.54 * 1.5 // need at least ~1.5 cm
+	min := refDPI / 2.54 * 1.5 // need at least a little movement
 	if rx < min && ry < min {
 		a.toast("Too little movement. Press F8 and type /calibrate to try again.")
 		return
@@ -303,8 +368,7 @@ func (a *App) finishCalib() {
 	a.cfg.Calibrated = true
 	a.tx, a.ty = 0, 0
 	a.relayout()
-	cm := 2.54 / float64(a.cfg.DPI)
-	a.toast("Calibrated: you use about %.0f × %.0f cm of your pad.", a.cfg.RangeX*cm, a.cfg.RangeY*cm)
+	a.toast("Calibrated to your play area. Lifts are auto-detected. /dpi changes speed.")
 }
 
 // CalibText is shown on screen while calibrating.
@@ -381,7 +445,8 @@ func (a *App) Exec(line string) {
 			"/mouse [name]       list or pick a mouse skin",
 			"/pad [name|#hex]    list or pick a mousepad",
 			"/calibrate [sec]    learn how much pad room you use",
-			"/dpi <n>            your mouse DPI (for true sizes)",
+			"/dpi <n>            speed: 1600 = 2x faster than 800",
+			"/lift on|off|<ms>   auto-recentre when you lift at an edge",
 			"/mouselen <mm>      length of the current mouse",
 			"/size mouse <x>     mouse bigger/smaller: 1.5, +, -, reset",
 			"/size small|medium|large|huge|<px>   window size",
@@ -439,15 +504,25 @@ func (a *App) Exec(line string) {
 			a.say("Current DPI: %d. Usage: /dpi 800", a.cfg.DPI)
 			return
 		}
-		// keep the calibrated physical range the same distance in cm
-		if a.cfg.Calibrated {
-			k := float64(n) / float64(a.cfg.DPI)
-			a.cfg.RangeX *= k
-			a.cfg.RangeY *= k
-		}
 		a.cfg.DPI = n
-		a.relayout()
-		a.say("DPI set to %d.", n)
+		a.Save()
+		a.say("DPI %d: mouse moves %.2fx as fast as at 800.", n, float64(n)/refDPI)
+	case "lift":
+		switch arg {
+		case "off":
+			a.cfg.NoLift = true
+		case "on", "":
+			a.cfg.NoLift = false
+		default:
+			ms, err := strconv.Atoi(arg)
+			if err != nil || ms < 40 || ms > 1000 {
+				a.say("Usage: /lift on|off|<ms pause that counts as a lift, e.g. 120>")
+				return
+			}
+			a.cfg.NoLift, a.cfg.LiftMs = false, ms
+		}
+		a.Save()
+		a.say("Lift detection: %v (pause %d ms)", !a.cfg.NoLift, a.cfg.LiftMs)
 	case "mouselen":
 		v, err := strconv.ParseFloat(arg, 64)
 		if err != nil || v < 50 || v > 200 {

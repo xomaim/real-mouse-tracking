@@ -29,6 +29,8 @@ type Config struct {
 	Mouse      string             `json:"mouse"`
 	Pad        string             `json:"pad"`
 	MouseLens  map[string]float64 `json:"mouse_lengths_mm"`
+	NoLift     bool               `json:"lift_detection_off"`
+	LiftMs     int                `json:"lift_pause_ms"`
 	X          int                `json:"x"`
 	Y          int                `json:"y"`
 	Placed     bool               `json:"placed"`
@@ -39,6 +41,9 @@ func defaultConfig() Config {
 }
 
 const margin = 26
+
+// counts are read as if from an 800 DPI sensor; /dpi then scales speed from there
+const refDPI = 800.0
 
 type Renderer struct {
 	W, H                   int
@@ -128,19 +133,19 @@ func (r *Renderer) Layout(cfg Config) {
 	r.padX, r.padY = margin, margin
 	r.W, r.H = r.padW+2*margin, r.padH+2*margin
 	r.pxPerMM = float64(r.padW) / cfg.PadW
-	r.pxPerCount = r.pxPerMM * 25.4 / float64(cfg.DPI)
+	r.pxPerCount = r.pxPerMM * 25.4 / refDPI
 	if cfg.Calibrated && cfg.RangeX > 0 && cfg.RangeY > 0 {
 		// Your play area = the range your mouse centre travels + the mouse itself.
 		// Fit that area to the pad, so the mouse is drawn at the size it really
 		// is compared with how much room you use.
-		lenC := cfg.MouseL / 25.4 * float64(cfg.DPI)
+		lenC := cfg.MouseL / 25.4 * refDPI
 		sb := r.src.Bounds()
 		widC := lenC * float64(sb.Dx()) / float64(sb.Dy())
 		inner := 0.94
 		kx := float64(r.padW) * inner / (cfg.RangeX + widC)
 		ky := float64(r.padH) * inner / (cfg.RangeY + lenC)
 		r.pxPerCount = math.Min(kx, ky)
-		r.pxPerMM = r.pxPerCount * float64(cfg.DPI) / 25.4
+		r.pxPerMM = r.pxPerCount * refDPI / 25.4
 	}
 	r.buildBase()
 	r.buildSprite()
@@ -363,7 +368,8 @@ func (r *Renderer) Limits() (float64, float64) {
 }
 
 // Frame draws everything into dst (len W*H*4).
-func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow float64) {
+// lift (0-1) raises the mouse off the pad: the shadow grows, softens and drifts.
+func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow, lift float64) {
 	copy(dst, r.base)
 	cx := float64(r.padX) + float64(r.padW)/2 + mx
 	cy := float64(r.padY) + float64(r.padH)/2 + my
@@ -371,7 +377,8 @@ func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow 
 	oy := int(math.Round(cy - float64(r.sh)/2))
 	W := r.W
 	// shadow, offset down-right a touch (light from top-left)
-	soff := int(math.Max(3, float64(r.sh)*0.035))
+	soff := int(math.Max(3, float64(r.sh)*0.035) * (1 + 2.2*lift))
+	sfade := uint32(255 * (1 - 0.45*lift))
 	W2 := r.sw + 2*r.sp
 	for y := 0; y < r.sh+2*r.sp; y++ {
 		dy := oy + y + soff - r.sp
@@ -383,7 +390,7 @@ func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow 
 			if dx < 0 || dx >= W {
 				continue
 			}
-			s := uint32(r.shadow[y*W2+x])
+			s := uint32(r.shadow[y*W2+x]) * sfade / 255
 			if s == 0 {
 				continue
 			}

@@ -13,7 +13,8 @@ Click the window, press **F8**, and type:
 | `/mouse` / `/mouse <name>` | list or switch mouse skins |
 | `/pad` / `/pad <name>` / `/pad #ff8800` | list or switch mousepads, or any colour |
 | `/calibrate [sec]` | re-learn how much pad room you use |
-| `/dpi <n>` | your mouse DPI (used for true sizes; never shown on screen) |
+| `/dpi <n>` | speed: higher = faster (1600 is 2× 800) |
+| `/lift on\|off\|<ms>` | auto-reposition when you lift your mouse at an edge |
 | `/mouselen <mm>` | real length of the current mouse |
 | `/size mouse <x>` | mouse bigger or smaller: `1.5`, `+`, `-`, `reset` |
 | `/size small\|medium\|large\|huge\|<px>` | window size |
