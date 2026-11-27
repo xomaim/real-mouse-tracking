@@ -9,7 +9,6 @@ import (
 	"image/draw"
 	_ "image/png"
 	"math"
-	"strconv"
 )
 
 type Config struct {
@@ -23,13 +22,20 @@ type Config struct {
 	Topmost bool    `json:"topmost"`
 	Smooth  float64 `json:"smoothing"`
 	MScale  float64 `json:"mouse_scale"`
-	X       int     `json:"x"`
-	Y       int     `json:"y"`
-	Placed  bool    `json:"placed"`
+	// calibration: the range (in raw counts) your mouse actually travels while playing
+	RangeX     float64            `json:"range_x_counts"`
+	RangeY     float64            `json:"range_y_counts"`
+	Calibrated bool               `json:"calibrated"`
+	Mouse      string             `json:"mouse"`
+	Pad        string             `json:"pad"`
+	MouseLens  map[string]float64 `json:"mouse_lengths_mm"`
+	X          int                `json:"x"`
+	Y          int                `json:"y"`
+	Placed     bool               `json:"placed"`
 }
 
 func defaultConfig() Config {
-	return Config{DPI: 800, PadW: 490, PadH: 420, MouseL: 120.6, PadPx: 900, BG: "transparent", ShowDPI: true, Smooth: 0.25, MScale: 1.25}
+	return Config{DPI: 800, PadW: 490, PadH: 420, MouseL: 120.6, PadPx: 900, BG: "transparent", Smooth: 0.2, MScale: 1, Mouse: "aerox3", Pad: "orange"}
 }
 
 const margin = 26
@@ -44,6 +50,10 @@ type Renderer struct {
 	shadow                 []byte // alpha only
 	sw, sh                 int
 	cfg                    Config
+	padImg                 *image.NRGBA
+	padRGB                 [3]float64
+	pxPerCount             float64
+	sp                     int // shadow padding
 }
 
 // button highlight regions in normalised sprite coords: x0,y0,x1,y1
@@ -101,18 +111,36 @@ func fallbackMouse() *image.NRGBA {
 }
 
 func NewRenderer(cfg Config, src *image.NRGBA) *Renderer {
-	r := &Renderer{src: src}
+	r := &Renderer{src: src, padRGB: [3]float64{253, 134, 15}}
 	r.Layout(cfg)
 	return r
 }
 
 func (r *Renderer) Layout(cfg Config) {
 	r.cfg = cfg
+	aspect := cfg.PadW / cfg.PadH
+	if r.padImg != nil {
+		aspect = float64(r.padImg.Bounds().Dx()) / float64(r.padImg.Bounds().Dy())
+	}
 	r.padW = cfg.PadPx
-	r.padH = int(math.Round(float64(cfg.PadPx) * cfg.PadH / cfg.PadW))
+	r.padH = int(math.Round(float64(cfg.PadPx) / aspect))
 	r.padX, r.padY = margin, margin
 	r.W, r.H = r.padW+2*margin, r.padH+2*margin
 	r.pxPerMM = float64(r.padW) / cfg.PadW
+	r.pxPerCount = r.pxPerMM * 25.4 / float64(cfg.DPI)
+	if cfg.Calibrated && cfg.RangeX > 0 && cfg.RangeY > 0 {
+		// Your play area = the range your mouse centre travels + the mouse itself.
+		// Fit that area to the pad, so the mouse is drawn at the size it really
+		// is compared with how much room you use.
+		lenC := cfg.MouseL / 25.4 * float64(cfg.DPI) * cfg.MScale
+		sb := r.src.Bounds()
+		widC := lenC * float64(sb.Dx()) / float64(sb.Dy())
+		inner := 0.94
+		kx := float64(r.padW) * inner / (cfg.RangeX + widC)
+		ky := float64(r.padH) * inner / (cfg.RangeY + lenC)
+		r.pxPerCount = math.Min(kx, ky)
+		r.pxPerMM = r.pxPerCount * float64(cfg.DPI) / 25.4
+	}
 	r.buildBase()
 	r.buildSprite()
 }
@@ -171,21 +199,35 @@ func (r *Renderer) buildBase() {
 			cov := math.Max(0, math.Min(1, 0.5-d))
 			if cov > 0 {
 				u, v := (fx-px)/pw, (fy-py)/ph
-				// orange cloth: base colour from the reference pad, light falloff, weave + noise
-				l := 1.0 + 0.06*(1-math.Hypot(u-0.45, v-0.4)*1.6)
-				n := hash(x, y)*5 + hash(x/2, y/2)*3
-				weave := 0.0
-				if (x+y)%3 == 0 {
-					weave -= 3
-				}
-				if (x-y+3000)%3 == 0 {
-					weave += 2
-				}
-				pr, pg, pb := 253*l+n+weave, 134*l+n*0.7+weave, 15*l+n*0.3
-				// stitched edge
-				if d > -4 {
-					e := (d + 4) / 4
-					pr, pg, pb = pr*(1-0.22*e), pg*(1-0.3*e), pb*(1-0.4*e)
+				var pr, pg, pb float64
+				if r.padImg != nil {
+					ib := r.padImg.Bounds()
+					ir, ig, ibb, ia := bilinear(r.padImg, u*float64(ib.Dx())-0.5, v*float64(ib.Dy())-0.5)
+					if ia > 0 {
+						pr, pg, pb = ir*255/ia, ig*255/ia, ibb*255/ia
+					}
+					if d > -3 {
+						e := (d + 3) / 3
+						pr, pg, pb = pr*(1-0.25*e), pg*(1-0.25*e), pb*(1-0.25*e)
+					}
+				} else {
+					// cloth: base colour from the reference pad, light falloff, weave + noise
+					l := 1.0 + 0.06*(1-math.Hypot(u-0.45, v-0.4)*1.6)
+					n := hash(x, y)*5 + hash(x/2, y/2)*3
+					weave := 0.0
+					if (x+y)%3 == 0 {
+						weave -= 3
+					}
+					if (x-y+3000)%3 == 0 {
+						weave += 2
+					}
+					c := r.padRGB
+					pr, pg, pb = c[0]*l+n+weave, c[1]*l+n*0.7+weave, c[2]*l+n*0.3
+					// stitched edge
+					if d > -4 {
+						e := (d + 4) / 4
+						pr, pg, pb = pr*(1-0.22*e), pg*(1-0.3*e), pb*(1-0.4*e)
+					}
 				}
 				R = pr*cov + R*(1-cov)
 				G = pg*cov + G*(1-cov)
@@ -242,14 +284,19 @@ func (r *Renderer) buildSprite() {
 	}
 	r.sprite = sp
 	// shadow = blurred alpha
-	a := make([]float64, sw*sh)
-	for i := range a {
-		a[i] = float64(sp[i*4+3])
-	}
 	rad := int(math.Max(3, float64(sh)*0.035))
-	a = boxBlur(a, sw, sh, rad)
-	a = boxBlur(a, sw, sh, rad)
-	r.shadow = make([]byte, sw*sh)
+	p := 2 * rad
+	r.sp = p
+	W2, H2 := sw+2*p, sh+2*p
+	a := make([]float64, W2*H2)
+	for y := 0; y < sh; y++ {
+		for x := 0; x < sw; x++ {
+			a[(y+p)*W2+x+p] = float64(sp[(y*sw+x)*4+3])
+		}
+	}
+	a = boxBlur(a, W2, H2, rad)
+	a = boxBlur(a, W2, H2, rad)
+	r.shadow = make([]byte, W2*H2)
 	for i := range a {
 		r.shadow[i] = clamp8(a[i] * 0.6)
 	}
@@ -324,17 +371,18 @@ func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow 
 	W := r.W
 	// shadow, offset down-right a touch (light from top-left)
 	soff := int(math.Max(3, float64(r.sh)*0.035))
-	for y := 0; y < r.sh; y++ {
-		dy := oy + y + soff
+	W2 := r.sw + 2*r.sp
+	for y := 0; y < r.sh+2*r.sp; y++ {
+		dy := oy + y + soff - r.sp
 		if dy < 0 || dy >= r.H {
 			continue
 		}
-		for x := 0; x < r.sw; x++ {
-			dx := ox + x + soff/2
+		for x := 0; x < W2; x++ {
+			dx := ox + x + soff/2 - r.sp
 			if dx < 0 || dx >= W {
 				continue
 			}
-			s := uint32(r.shadow[y*r.sw+x])
+			s := uint32(r.shadow[y*W2+x])
 			if s == 0 {
 				continue
 			}
@@ -401,73 +449,49 @@ func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow 
 			dst[i+3] = uint8(a + uint32(dst[i+3])*inv/255)
 		}
 	}
-	if r.cfg.ShowDPI {
-		r.badge(dst, strconv.Itoa(r.cfg.DPI)+" DPI")
+}
+
+// SetPad picks a generated cloth colour or an image skin.
+func (r *Renderer) SetPad(rgb [3]float64, img *image.NRGBA) { r.padRGB, r.padImg = rgb, img }
+
+// Panel draws a translucent dark rounded panel (for the console / overlays).
+func (r *Renderer) Panel(dst []byte, x, y, w, h int, alpha float64) {
+	rad := 10.0
+	for yy := 0; yy < h; yy++ {
+		for xx := 0; xx < w; xx++ {
+			d := rrDist(float64(xx)+0.5, float64(yy)+0.5, 0, 0, float64(w), float64(h), rad)
+			c := math.Max(0, math.Min(1, 0.5-d)) * alpha
+			px, py := x+xx, y+yy
+			if c <= 0 || px < 0 || py < 0 || px >= r.W || py >= r.H {
+				continue
+			}
+			i := (py*r.W + px) * 4
+			inv := 1 - c
+			dst[i] = clamp8(14*c + float64(dst[i])*inv)
+			dst[i+1] = clamp8(12*c + float64(dst[i+1])*inv)
+			dst[i+2] = clamp8(12*c + float64(dst[i+2])*inv)
+			dst[i+3] = clamp8(255*c + float64(dst[i+3])*inv)
+		}
 	}
 }
 
-var font = map[rune][7]string{
-	'0': {"01110", "10001", "10011", "10101", "11001", "10001", "01110"},
-	'1': {"00100", "01100", "00100", "00100", "00100", "00100", "01110"},
-	'2': {"01110", "10001", "00001", "00010", "00100", "01000", "11111"},
-	'3': {"11110", "00001", "00001", "01110", "00001", "00001", "11110"},
-	'4': {"00010", "00110", "01010", "10010", "11111", "00010", "00010"},
-	'5': {"11111", "10000", "11110", "00001", "00001", "10001", "01110"},
-	'6': {"00110", "01000", "10000", "11110", "10001", "10001", "01110"},
-	'7': {"11111", "00001", "00010", "00100", "01000", "01000", "01000"},
-	'8': {"01110", "10001", "10001", "01110", "10001", "10001", "01110"},
-	'9': {"01110", "10001", "10001", "01111", "00001", "00010", "01100"},
-	'D': {"11100", "10010", "10001", "10001", "10001", "10010", "11100"},
-	'P': {"11110", "10001", "10001", "11110", "10000", "10000", "10000"},
-	'I': {"01110", "00100", "00100", "00100", "00100", "00100", "01110"},
-}
-
-func (r *Renderer) badge(dst []byte, text string) {
-	s := int(math.Max(2, math.Round(float64(r.padW)/320)))
-	tw := len(text)*6*s - s
-	th := 7 * s
-	pad := 3 * s
-	bx := r.padX + 4*s + 8
-	by := r.padY + r.padH - th - 2*pad - 4*s - 8
-	bw, bh := tw+2*pad, th+2*pad
-	W := r.W
-	put := func(x, y int, R, G, B, A float64) {
-		if x < 0 || y < 0 || x >= W || y >= r.H {
-			return
-		}
-		i := (y*W + x) * 4
-		inv := 1 - A
-		dst[i] = clamp8(B*A + float64(dst[i])*inv)
-		dst[i+1] = clamp8(G*A + float64(dst[i+1])*inv)
-		dst[i+2] = clamp8(R*A + float64(dst[i+2])*inv)
-		dst[i+3] = clamp8(255*A + float64(dst[i+3])*inv)
-	}
-	rad := float64(bh) / 2
-	for y := 0; y < bh; y++ {
-		for x := 0; x < bw; x++ {
-			d := rrDist(float64(x)+0.5, float64(y)+0.5, 0, 0, float64(bw), float64(bh), rad)
-			c := math.Max(0, math.Min(1, 0.5-d))
-			if c > 0 {
-				put(bx+x, by+y, 12, 12, 14, 0.78*c)
+// Ink composites a BGRA text mask (white-on-black, window-sized) in a colour.
+func (r *Renderer) Ink(dst, mask []byte, x0, y0, w, h int, R, G, B float64) {
+	for y := y0; y < y0+h && y < r.H; y++ {
+		for x := x0; x < x0+w && x < r.W; x++ {
+			if x < 0 || y < 0 {
+				continue
 			}
-		}
-	}
-	cx := bx + pad
-	for _, ch := range text {
-		g, ok := font[ch]
-		if ok {
-			for gy := 0; gy < 7; gy++ {
-				for gx := 0; gx < 5; gx++ {
-					if g[gy][gx] == '1' {
-						for yy := 0; yy < s; yy++ {
-							for xx := 0; xx < s; xx++ {
-								put(cx+gx*s+xx, by+pad+gy*s+yy, 255, 255, 255, 1)
-							}
-						}
-					}
-				}
+			c := float64(mask[(y*r.W+x)*4+1]) / 255
+			if c == 0 {
+				continue
 			}
+			i := (y*r.W + x) * 4
+			inv := 1 - c
+			dst[i] = clamp8(B*c + float64(dst[i])*inv)
+			dst[i+1] = clamp8(G*c + float64(dst[i+1])*inv)
+			dst[i+2] = clamp8(R*c + float64(dst[i+2])*inv)
+			dst[i+3] = clamp8(255*c + float64(dst[i+3])*inv)
 		}
-		cx += 6 * s
 	}
 }

@@ -45,6 +45,12 @@ var (
 	pCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
 	pSelectObject       = gdi32.NewProc("SelectObject")
 	pDeleteObject       = gdi32.NewProc("DeleteObject")
+	pCreateFontW        = gdi32.NewProc("CreateFontW")
+	pSetTextColor       = gdi32.NewProc("SetTextColor")
+	pSetBkMode          = gdi32.NewProc("SetBkMode")
+	pTextOutW           = gdi32.NewProc("TextOutW")
+	pGdiFlush           = gdi32.NewProc("GdiFlush")
+	pShellExecuteW      = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
 
 	pGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 	pTimeBeginPeriod  = winmm.NewProc("timeBeginPeriod")
@@ -155,3 +161,8 @@ func ptr[T any](v *T) uintptr { return uintptr(unsafe.Pointer(v)) }
 func syscallCallback(fn func(uintptr, uint32, uintptr, uintptr) uintptr) uintptr {
 	return syscall.NewCallback(fn)
 }
+
+const (
+	wmChar      = 0x0102
+	wmNcLDblClk = 0x00A3
+)

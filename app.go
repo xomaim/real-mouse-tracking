@@ -1,0 +1,488 @@
+package main
+
+// Platform-independent app state: tracking, calibration, skins and the F8 console.
+
+import (
+	"encoding/json"
+	"fmt"
+	"image"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Calib struct {
+	start, until time.Time
+	x, y         float64
+	xs, ys       []float64
+}
+
+type App struct {
+	cfg    Config
+	dir    string
+	rd     *Renderer
+	tx, ty float64 // target offset from pad centre (px)
+	rx, ry float64 // rendered offset
+
+	Console bool
+	Input   string
+	Log     []string
+	hist    []string
+	histI   int
+
+	Toast      string
+	ToastUntil time.Time
+	Calib      *Calib
+
+	// platform hooks
+	Relayout   func()
+	Quit       func()
+	OpenFolder func(string)
+	SetTop     func(bool)
+}
+
+var knownLengths = map[string]float64{"aerox3": 120.6, "basic": 120}
+
+var padColors = map[string][3]float64{
+	"orange": {253, 134, 15}, "black": {24, 24, 27}, "white": {232, 232, 228},
+	"red": {205, 32, 38}, "blue": {32, 92, 220}, "purple": {118, 62, 200},
+	"pink": {255, 112, 170}, "grey": {104, 106, 112}, "cyan": {20, 186, 208},
+	"yellow": {250, 204, 24}, "green": {40, 170, 80},
+}
+
+func NewApp(dir string) *App {
+	a := &App{dir: dir, cfg: defaultConfig()}
+	if b, err := os.ReadFile(a.cfgPath()); err == nil {
+		json.Unmarshal(b, &a.cfg)
+	}
+	c := &a.cfg
+	if c.DPI < 50 {
+		c.DPI = 800
+	}
+	if c.PadW < 100 || c.PadH < 100 {
+		c.PadW, c.PadH = 490, 420
+	}
+	if c.PadPx < 300 {
+		c.PadPx = 760
+	}
+	if c.MScale <= 0 {
+		c.MScale = 1
+	}
+	if c.MouseLens == nil {
+		c.MouseLens = map[string]float64{}
+	}
+	os.MkdirAll(filepath.Join(dir, "skins", "mice"), 0755)
+	os.MkdirAll(filepath.Join(dir, "skins", "pads"), 0755)
+	img, l := a.loadMouse(c.Mouse)
+	c.MouseL = l
+	a.rd = NewRenderer(*c, img)
+	a.applyPad()
+	a.rd.Layout(*c)
+	a.Log = []string{"Console ready. Type /help for commands. F8 or Esc closes."}
+	if !c.Calibrated {
+		a.StartCalib(15)
+	}
+	return a
+}
+
+func (a *App) cfgPath() string { return filepath.Join(a.dir, "config.json") }
+
+func (a *App) Save() {
+	b, _ := json.MarshalIndent(a.cfg, "", "  ")
+	os.WriteFile(a.cfgPath(), b, 0644)
+}
+
+func (a *App) say(f string, v ...any) { a.Log = append(a.Log, fmt.Sprintf(f, v...)) }
+
+func (a *App) toast(f string, v ...any) {
+	a.Toast = fmt.Sprintf(f, v...)
+	a.ToastUntil = time.Now().Add(5 * time.Second)
+}
+
+// ---------- skins
+func listFiles(dir string) []string {
+	var out []string
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		n := strings.ToLower(e.Name())
+		if ext := filepath.Ext(n); ext == ".png" || ext == ".jpg" || ext == ".jpeg" {
+			out = append(out, strings.TrimSuffix(n, ext))
+		}
+	}
+	return out
+}
+
+func findFile(dir, name string) string {
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		n := strings.ToLower(e.Name())
+		if strings.TrimSuffix(n, filepath.Ext(n)) == name {
+			return filepath.Join(dir, e.Name())
+		}
+	}
+	return ""
+}
+
+func (a *App) mice() []string {
+	l := []string{}
+	if len(embeddedMouse) > 0 {
+		l = append(l, "aerox3")
+	}
+	l = append(l, "basic")
+	for _, f := range listFiles(filepath.Join(a.dir, "skins", "mice")) {
+		if f != "aerox3" && f != "basic" {
+			l = append(l, f)
+		}
+	}
+	return l
+}
+
+func (a *App) pads() []string {
+	l := []string{}
+	for k := range padColors {
+		l = append(l, k)
+	}
+	sort.Strings(l)
+	return append(l, listFiles(filepath.Join(a.dir, "skins", "pads"))...)
+}
+
+func (a *App) loadMouse(name string) (*image.NRGBA, float64) {
+	length := 120.0
+	if v, ok := knownLengths[name]; ok {
+		length = v
+	}
+	if v, ok := a.cfg.MouseLens[name]; ok && v > 0 {
+		length = v
+	}
+	if p := findFile(filepath.Join(a.dir, "skins", "mice"), name); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			return loadMouseImage(b), length
+		}
+	}
+	if name == "aerox3" && len(embeddedMouse) > 0 {
+		return loadMouseImage(embeddedMouse), length
+	}
+	return fallbackMouse(), length
+}
+
+func (a *App) applyPad() {
+	name := a.cfg.Pad
+	if c, ok := padColors[name]; ok {
+		a.rd.SetPad(c, nil)
+		return
+	}
+	if strings.HasPrefix(name, "#") && len(name) == 7 {
+		v, err := strconv.ParseUint(name[1:], 16, 32)
+		if err == nil {
+			a.rd.SetPad([3]float64{float64(v >> 16 & 255), float64(v >> 8 & 255), float64(v & 255)}, nil)
+			return
+		}
+	}
+	if p := findFile(filepath.Join(a.dir, "skins", "pads"), name); p != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			a.rd.SetPad(padColors["orange"], loadMouseImage(b))
+			return
+		}
+	}
+	a.rd.SetPad(padColors["orange"], nil)
+}
+
+func (a *App) relayout() {
+	a.rd.Layout(a.cfg)
+	a.clamp()
+	a.rx, a.ry = a.tx, a.ty
+	a.Save()
+	if a.Relayout != nil {
+		a.Relayout()
+	}
+}
+
+// ---------- tracking
+func (a *App) clamp() {
+	lx, ly := a.rd.Limits()
+	a.tx = math.Max(-lx, math.Min(lx, a.tx))
+	a.ty = math.Max(-ly, math.Min(ly, a.ty))
+}
+
+func (a *App) Move(dx, dy int32) {
+	if c := a.Calib; c != nil {
+		c.x += float64(dx)
+		c.y += float64(dy)
+		c.xs = append(c.xs, c.x)
+		c.ys = append(c.ys, c.y)
+	}
+	a.tx += float64(dx) * a.rd.pxPerCount
+	a.ty += float64(dy) * a.rd.pxPerCount
+	a.clamp()
+}
+
+// Step advances smoothing; returns true if the picture changed.
+func (a *App) Step(dtMs float64) bool {
+	k := 1.0
+	if a.cfg.Smooth > 0 {
+		k = 1 - math.Pow(a.cfg.Smooth, dtMs/16.7*1.6)
+	}
+	nx, ny := a.rx+(a.tx-a.rx)*k, a.ry+(a.ty-a.ry)*k
+	ch := math.Abs(nx-a.rx) > 0.01 || math.Abs(ny-a.ry) > 0.01
+	a.rx, a.ry = nx, ny
+	if a.Calib != nil && time.Now().After(a.Calib.until) {
+		a.finishCalib()
+		ch = true
+	}
+	return ch
+}
+
+// ---------- calibration
+func (a *App) StartCalib(sec int) {
+	now := time.Now()
+	a.Calib = &Calib{start: now, until: now.Add(time.Duration(sec) * time.Second)}
+}
+
+func pct(v []float64, p float64) float64 {
+	s := append([]float64(nil), v...)
+	sort.Float64s(s)
+	return s[int(p*float64(len(s)-1))]
+}
+
+func (a *App) finishCalib() {
+	c := a.Calib
+	a.Calib = nil
+	if len(c.xs) < 50 {
+		a.toast("No movement seen. Press F8 and type /calibrate to try again.")
+		return
+	}
+	rx := pct(c.xs, 0.98) - pct(c.xs, 0.02)
+	ry := pct(c.ys, 0.98) - pct(c.ys, 0.02)
+	min := float64(a.cfg.DPI) / 2.54 * 1.5 // need at least ~1.5 cm
+	if rx < min && ry < min {
+		a.toast("Too little movement. Press F8 and type /calibrate to try again.")
+		return
+	}
+	a.cfg.RangeX = math.Max(rx, min)
+	a.cfg.RangeY = math.Max(ry, min)
+	a.cfg.Calibrated = true
+	a.tx, a.ty = 0, 0
+	a.relayout()
+	cm := 2.54 / float64(a.cfg.DPI)
+	a.toast("Calibrated: you use about %.0f × %.0f cm of your pad.", a.cfg.RangeX*cm, a.cfg.RangeY*cm)
+}
+
+// CalibText is shown on screen while calibrating.
+func (a *App) CalibText() []string {
+	if a.Calib == nil {
+		return nil
+	}
+	left := time.Until(a.Calib.until).Seconds()
+	return []string{
+		"CALIBRATING  " + strconv.Itoa(int(math.Ceil(math.Max(0, left)))) + "s",
+		"Move your mouse the way you do in game:",
+		"full flicks left/right and up/down.",
+		"Esc = skip    F8 = console (/dpi if not 800)",
+	}
+}
+
+func (a *App) SkipCalib() {
+	a.Calib = nil
+	if !a.cfg.Calibrated {
+		a.toast("Skipped. Press F8 and type /calibrate any time.")
+	}
+}
+
+// ---------- console
+func (a *App) Key(r rune) {
+	switch r {
+	case '\r':
+		line := strings.TrimSpace(a.Input)
+		a.Input = ""
+		if line != "" {
+			a.hist = append(a.hist, line)
+			a.histI = len(a.hist)
+			a.say("> %s", line)
+			a.Exec(line)
+		}
+	case 8:
+		if n := len([]rune(a.Input)); n > 0 {
+			a.Input = string([]rune(a.Input)[:n-1])
+		}
+	default:
+		if r >= 32 && len(a.Input) < 80 {
+			a.Input += string(r)
+		}
+	}
+	if len(a.Log) > 200 {
+		a.Log = a.Log[len(a.Log)-200:]
+	}
+}
+
+func (a *App) History(dir int) {
+	if len(a.hist) == 0 {
+		return
+	}
+	a.histI = max(0, min(len(a.hist), a.histI+dir))
+	if a.histI == len(a.hist) {
+		a.Input = ""
+	} else {
+		a.Input = a.hist[a.histI]
+	}
+}
+
+var sizes = map[string]int{"small": 560, "medium": 760, "large": 960, "huge": 1240}
+
+func (a *App) Exec(line string) {
+	f := strings.Fields(strings.TrimPrefix(line, "/"))
+	if len(f) == 0 {
+		return
+	}
+	cmd, args := strings.ToLower(f[0]), f[1:]
+	arg := strings.ToLower(strings.Join(args, " "))
+	switch cmd {
+	case "help", "?":
+		for _, l := range []string{
+			"/mouse [name]       list or pick a mouse skin",
+			"/pad [name|#hex]    list or pick a mousepad",
+			"/calibrate [sec]    learn how much pad room you use",
+			"/dpi <n>            your mouse DPI (for true sizes)",
+			"/mouselen <mm>      length of the current mouse",
+			"/mousesize <x>      draw the mouse bigger, e.g. 1.2",
+			"/size small|medium|large|huge|<px>",
+			"/bg transparent|green|black",
+			"/smooth <0-0.9>     0 = instant",
+			"/top on|off         always on top",
+			"/center  /reset  /skins  /exit",
+		} {
+			a.say("%s", l)
+		}
+	case "mouse", "mice":
+		if arg == "" || arg == "list" {
+			a.say("Mice: %s   (current: %s)", strings.Join(a.mice(), ", "), a.cfg.Mouse)
+			a.say("Add your own: put name.png in the skins/mice folder (/skins).")
+			return
+		}
+		if !contains(a.mice(), arg) {
+			a.say("No mouse called %q. Type /mouse to list.", arg)
+			return
+		}
+		a.cfg.Mouse = arg
+		img, l := a.loadMouse(arg)
+		a.rd.src, a.cfg.MouseL = img, l
+		a.relayout()
+		a.say("Mouse: %s (%.0f mm)", arg, l)
+	case "pad", "pads", "mousepad":
+		if arg == "" || arg == "list" {
+			a.say("Pads: %s   (current: %s)", strings.Join(a.pads(), ", "), a.cfg.Pad)
+			a.say("Custom colour: /pad #ff8800. Images: skins/pads folder.")
+			return
+		}
+		if !strings.HasPrefix(arg, "#") && !contains(a.pads(), arg) {
+			a.say("No pad called %q. Type /pad to list.", arg)
+			return
+		}
+		a.cfg.Pad = arg
+		a.applyPad()
+		a.relayout()
+		a.say("Pad: %s", arg)
+	case "calibrate", "cal":
+		sec := 15
+		if n, err := strconv.Atoi(arg); err == nil && n >= 5 && n <= 120 {
+			sec = n
+		}
+		a.StartCalib(sec)
+		a.Console = false
+	case "reset":
+		a.cfg.Calibrated, a.cfg.RangeX, a.cfg.RangeY = false, 0, 0
+		a.relayout()
+		a.say("Calibration cleared. Using real pad size in mm.")
+	case "dpi":
+		n, err := strconv.Atoi(arg)
+		if err != nil || n < 50 || n > 32000 {
+			a.say("Current DPI: %d. Usage: /dpi 800", a.cfg.DPI)
+			return
+		}
+		// keep the calibrated physical range the same distance in cm
+		if a.cfg.Calibrated {
+			k := float64(n) / float64(a.cfg.DPI)
+			a.cfg.RangeX *= k
+			a.cfg.RangeY *= k
+		}
+		a.cfg.DPI = n
+		a.relayout()
+		a.say("DPI set to %d.", n)
+	case "mouselen":
+		v, err := strconv.ParseFloat(arg, 64)
+		if err != nil || v < 50 || v > 200 {
+			a.say("Current: %.1f mm. Usage: /mouselen 120", a.cfg.MouseL)
+			return
+		}
+		a.cfg.MouseL = v
+		a.cfg.MouseLens[a.cfg.Mouse] = v
+		a.relayout()
+		a.say("%s length set to %.1f mm.", a.cfg.Mouse, v)
+	case "mousesize", "scale":
+		v, err := strconv.ParseFloat(arg, 64)
+		if err != nil || v < 0.5 || v > 3 {
+			a.say("Current: %.2fx. Usage: /mousesize 1.2", a.cfg.MScale)
+			return
+		}
+		a.cfg.MScale = v
+		a.relayout()
+	case "size":
+		px, ok := sizes[arg]
+		if !ok {
+			n, err := strconv.Atoi(arg)
+			if err != nil || n < 300 || n > 4000 {
+				a.say("Usage: /size small|medium|large|huge|<pixels>")
+				return
+			}
+			px = n
+		}
+		a.cfg.PadPx = px
+		a.relayout()
+	case "bg", "background":
+		if arg != "transparent" && arg != "green" && arg != "black" {
+			a.say("Usage: /bg transparent|green|black")
+			return
+		}
+		a.cfg.BG = arg
+		a.relayout()
+	case "smooth":
+		v, err := strconv.ParseFloat(arg, 64)
+		if err != nil || v < 0 || v > 0.9 {
+			a.say("Current: %.2f. Usage: /smooth 0.2  (0 = instant)", a.cfg.Smooth)
+			return
+		}
+		a.cfg.Smooth = v
+		a.Save()
+	case "top":
+		a.cfg.Topmost = arg == "on" || arg == "true" || arg == "1"
+		if a.SetTop != nil {
+			a.SetTop(a.cfg.Topmost)
+		}
+		a.Save()
+	case "center", "centre", "recenter", "recentre":
+		a.tx, a.ty = 0, 0
+	case "skins", "folder":
+		if a.OpenFolder != nil {
+			a.OpenFolder(filepath.Join(a.dir, "skins"))
+		}
+		a.say("Skins folder: %s", filepath.Join(a.dir, "skins"))
+	case "exit", "quit":
+		if a.Quit != nil {
+			a.Quit()
+		}
+	default:
+		a.say("Unknown command /%s. Type /help.", cmd)
+	}
+}
+
+func contains(l []string, s string) bool {
+	for _, v := range l {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
