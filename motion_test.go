@@ -27,6 +27,7 @@ func TestTrackingNeverPulledBack(t *testing.T) {
 		t.Fatalf("not 1:1: got %.2f want %.2f", a.rx, want)
 	}
 	held := a.rx
+	a.Exec("/return 600") // off by default; turn on to test it
 	// lift (sensor silent): after the idle time it glides back
 	for i := 0; i < 150; i++ {
 		a.Step(10)
@@ -49,5 +50,21 @@ func TestDPIFaster(t *testing.T) {
 	a.Move(100, 0)
 	if a.tx <= d*1.4 {
 		t.Fatal("1200 should be faster")
+	}
+}
+
+func TestNoRecentreByDefault(t *testing.T) {
+	a := NewApp(t.TempDir())
+	a.Calib = nil
+	a.cfg.Smooth = 0
+	a.Move(-200, 0)
+	a.Step(10)
+	x := a.rx
+	for i := 0; i < 100; i++ {
+		a.Step(10)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.rx != x {
+		t.Fatalf("moved on its own: %.2f -> %.2f", x, a.rx)
 	}
 }

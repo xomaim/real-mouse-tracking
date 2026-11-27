@@ -103,8 +103,9 @@ func NewApp(dir string) *App {
 	if c.MScale <= 0 {
 		c.MScale = 1
 	}
-	if c.ReturnMs == 0 || c.ReturnMs == 2500 {
-		c.ReturnMs = 600
+	// never auto-centre unless the user turns it on with /return <ms>
+	if c.ReturnMs == 0 || c.ReturnMs == 2500 || c.ReturnMs == 600 {
+		c.ReturnMs = -1
 	}
 	if c.IdleMs <= 0 {
 		c.IdleMs = 300
@@ -421,7 +422,7 @@ func (a *App) Exec(line string) {
 			"/pad [name|#hex]    list or pick a mousepad",
 			"/calibrate [sec]    learn how much pad room you use",
 			"/dpi <n>            speed: 1600 = 2x faster than 800",
-			"/return <ms>|off    recentre speed once you stop/lift",
+			"/return off|<ms>    auto-recentre when still (off by default)",
 			"/idle <ms>          how long still before it recentres",
 			"/mouselen <mm>      length of the current mouse",
 			"/size mouse <x>     mouse bigger/smaller: 1.5, +, -, reset",
