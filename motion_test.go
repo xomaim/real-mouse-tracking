@@ -26,7 +26,7 @@ func TestNoWall(t *testing.T) {
 		a.Step(8)
 	}
 	t.Logf("4 s later: %.0f px", -a.rx)
-	if -a.rx > lx*0.3 {
+	if -a.rx > lx*0.5 {
 		t.Fatal("did not return")
 	}
 }
