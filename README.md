@@ -15,7 +15,7 @@ Click the window, press **F8**, and type:
 | `/calibrate [sec]` | re-learn how much pad room you use |
 | `/dpi <n>` | your mouse DPI (used for true sizes; never shown on screen) |
 | `/mouselen <mm>` | real length of the current mouse |
-| `/mousesize <x>` | draw the mouse bigger or smaller |
+| `/size mouse <x>` | mouse bigger or smaller: `1.5`, `+`, `-`, `reset` |
 | `/size small\|medium\|large\|huge\|<px>` | window size |
 | `/bg transparent\|green\|black` | background |
 | `/smooth <0-0.9>` | smoothing (0 = instant) |

@@ -383,8 +383,8 @@ func (a *App) Exec(line string) {
 			"/calibrate [sec]    learn how much pad room you use",
 			"/dpi <n>            your mouse DPI (for true sizes)",
 			"/mouselen <mm>      length of the current mouse",
-			"/mousesize <x>      draw the mouse bigger, e.g. 1.2",
-			"/size small|medium|large|huge|<px>",
+			"/size mouse <x>     mouse bigger/smaller: 1.5, +, -, reset",
+			"/size small|medium|large|huge|<px>   window size",
 			"/bg transparent|green|black",
 			"/smooth <0-0.9>     0 = instant",
 			"/top on|off         always on top",
@@ -467,6 +467,32 @@ func (a *App) Exec(line string) {
 		a.cfg.MScale = v
 		a.relayout()
 	case "size":
+		if len(args) > 0 && strings.ToLower(args[0]) == "mouse" {
+			v := a.cfg.MScale
+			if len(args) < 2 {
+				a.say("Mouse size: %.2fx. Usage: /size mouse 1.5  (or + / -)", v)
+				return
+			}
+			switch args[1] {
+			case "+", "bigger", "up":
+				v *= 1.1
+			case "-", "smaller", "down":
+				v /= 1.1
+			case "reset", "real":
+				v = 1
+			default:
+				n, err := strconv.ParseFloat(strings.TrimSuffix(args[1], "x"), 64)
+				if err != nil {
+					a.say("Usage: /size mouse 1.5  (or + / - / reset)")
+					return
+				}
+				v = n
+			}
+			a.cfg.MScale = math.Max(0.5, math.Min(3, v))
+			a.relayout()
+			a.say("Mouse size: %.2fx", a.cfg.MScale)
+			return
+		}
 		px, ok := sizes[arg]
 		if !ok {
 			n, err := strconv.Atoi(arg)

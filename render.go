@@ -133,7 +133,7 @@ func (r *Renderer) Layout(cfg Config) {
 		// Your play area = the range your mouse centre travels + the mouse itself.
 		// Fit that area to the pad, so the mouse is drawn at the size it really
 		// is compared with how much room you use.
-		lenC := cfg.MouseL / 25.4 * float64(cfg.DPI) * cfg.MScale
+		lenC := cfg.MouseL / 25.4 * float64(cfg.DPI)
 		sb := r.src.Bounds()
 		widC := lenC * float64(sb.Dx()) / float64(sb.Dy())
 		inner := 0.94
