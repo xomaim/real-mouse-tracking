@@ -30,6 +30,7 @@ type Config struct {
 	Pad        string             `json:"pad"`
 	MouseLens  map[string]float64 `json:"mouse_lengths_mm"`
 	ReturnMs   int                `json:"return_to_centre_ms"`
+	IdleMs     int                `json:"idle_before_return_ms"`
 	X          int                `json:"x"`
 	Y          int                `json:"y"`
 	Placed     bool               `json:"placed"`

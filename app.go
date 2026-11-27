@@ -34,6 +34,8 @@ type App struct {
 	hist    []string
 	histI   int
 
+	lastMove time.Time
+
 	Toast      string
 	ToastUntil time.Time
 	Calib      *Calib
@@ -101,8 +103,11 @@ func NewApp(dir string) *App {
 	if c.MScale <= 0 {
 		c.MScale = 1
 	}
-	if c.ReturnMs == 0 {
-		c.ReturnMs = 2500
+	if c.ReturnMs == 0 || c.ReturnMs == 2500 {
+		c.ReturnMs = 600
+	}
+	if c.IdleMs <= 0 {
+		c.IdleMs = 300
 	}
 	if c.MouseLens == nil {
 		c.MouseLens = map[string]float64{}
@@ -254,6 +259,7 @@ func (a *App) Move(dx, dy int32) {
 		c.xs = append(c.xs, c.x)
 		c.ys = append(c.ys, c.y)
 	}
+	a.lastMove = time.Now()
 	k := a.rd.pxPerCount * float64(a.cfg.DPI) / refDPI // higher /dpi = faster
 	a.tx += float64(dx) * k
 	a.ty += float64(dy) * k
@@ -282,9 +288,10 @@ func (a *App) Lift() float64 { return 0 }
 
 // Step advances smoothing; returns true if the picture changed.
 func (a *App) Step(dtMs float64) bool {
-	// slow return to centre, so drift from lifting your mouse bleeds away
-	// without ever pushing against how you are moving right now
-	if a.cfg.ReturnMs > 0 {
+	// Pure 1:1 while the sensor reports movement. Only once it goes silent
+	// (mouse lifted, or you stopped) does it glide back to centre, so the
+	// next flick has room.
+	if a.cfg.ReturnMs > 0 && time.Since(a.lastMove) > time.Duration(a.cfg.IdleMs)*time.Millisecond {
 		f := math.Exp(-dtMs / float64(a.cfg.ReturnMs))
 		a.tx *= f
 		a.ty *= f
@@ -414,7 +421,8 @@ func (a *App) Exec(line string) {
 			"/pad [name|#hex]    list or pick a mousepad",
 			"/calibrate [sec]    learn how much pad room you use",
 			"/dpi <n>            speed: 1600 = 2x faster than 800",
-			"/return <ms>|off    how fast it drifts back to centre",
+			"/return <ms>|off    recentre speed once you stop/lift",
+			"/idle <ms>          how long still before it recentres",
 			"/mouselen <mm>      length of the current mouse",
 			"/size mouse <x>     mouse bigger/smaller: 1.5, +, -, reset",
 			"/size small|medium|large|huge|<px>   window size",
@@ -475,13 +483,22 @@ func (a *App) Exec(line string) {
 		a.cfg.DPI = n
 		a.Save()
 		a.say("DPI %d: mouse moves %.2fx as fast as at 800.", n, float64(n)/refDPI)
+	case "idle":
+		ms, err := strconv.Atoi(arg)
+		if err != nil || ms < 50 || ms > 5000 {
+			a.say("Current: %d ms. Usage: /idle 300", a.cfg.IdleMs)
+			return
+		}
+		a.cfg.IdleMs = ms
+		a.Save()
+		a.say("Recentres after %d ms without movement.", ms)
 	case "return":
 		if arg == "off" {
 			a.cfg.ReturnMs = -1
 		} else if ms, err := strconv.Atoi(arg); err == nil && ms >= 300 && ms <= 30000 {
 			a.cfg.ReturnMs = ms
 		} else {
-			a.say("Current: %d ms. Usage: /return 2500 (lower = snaps back sooner) or /return off", a.cfg.ReturnMs)
+			a.say("Current: %d ms. Usage: /return 600 (lower = snaps back sooner) or /return off", a.cfg.ReturnMs)
 			return
 		}
 		a.Save()

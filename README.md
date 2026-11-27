@@ -14,7 +14,8 @@ Click the window, press **F8**, and type:
 | `/pad` / `/pad <name>` / `/pad #ff8800` | list or switch mousepads, or any colour |
 | `/calibrate [sec]` | re-learn how much pad room you use |
 | `/dpi <n>` | speed: higher = faster (1600 is 2× 800) |
-| `/return <ms>\|off` | how fast it drifts back to centre (default 2500) |
+| `/return <ms>\|off` | recentre speed once the sensor goes still (default 600) |
+| `/idle <ms>` | how long the sensor must be still before recentring (default 300) |
 | `/mouselen <mm>` | real length of the current mouse |
 | `/size mouse <x>` | mouse bigger or smaller: `1.5`, `+`, `-`, `reset` |
 | `/size small\|medium\|large\|huge\|<px>` | window size |

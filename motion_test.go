@@ -1,33 +1,40 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
-// Keep moving left past the pad edge: the visual must keep moving left (never stop, never go right).
-func TestNoWall(t *testing.T) {
+// Slow continuous tracking to the left: the visual must only ever go left,
+// with zero pull to centre while the sensor is moving.
+func TestTrackingNeverPulledBack(t *testing.T) {
 	a := NewApp(t.TempDir())
 	a.Calib = nil
 	a.cfg.Smooth = 0
 	prev := 0.0
-	lx, _ := a.rd.Limits()
-	for i := 0; i < 400; i++ {
-		a.Move(-40, 0)
-		a.Step(4)
-		if a.rx > prev+1e-6 {
-			t.Fatalf("step %d: went right (%.2f -> %.2f) while moving left", i, prev, a.rx)
+	for i := 0; i < 300; i++ { // 3 s of slow, steady tracking
+		a.Move(-3, 0)
+		a.Step(10)
+		if a.rx > prev+1e-9 {
+			t.Fatalf("pulled right at step %d", i)
 		}
 		prev = a.rx
+		time.Sleep(10 * time.Millisecond)
 	}
-	if -prev > lx {
-		t.Fatal("left the pad")
+	// pure 1:1 in the middle: compare with the exact expected offset
+	want := soft(-3*300*a.rd.pxPerCount, func() float64 { l, _ := a.rd.Limits(); return l }())
+	if d := a.rx - want; d > 0.5 || d < -0.5 {
+		t.Fatalf("not 1:1: got %.2f want %.2f", a.rx, want)
 	}
-	t.Logf("after a long push left: %.0f of %.0f px", -prev, lx)
-	// stop: it should ease back towards the centre
-	for i := 0; i < 500; i++ {
-		a.Step(8)
+	held := a.rx
+	// lift (sensor silent): after the idle time it glides back
+	for i := 0; i < 150; i++ {
+		a.Step(10)
+		time.Sleep(10 * time.Millisecond)
 	}
-	t.Logf("4 s later: %.0f px", -a.rx)
-	if -a.rx > lx*0.5 {
-		t.Fatal("did not return")
+	t.Logf("tracked to %.0f px, 1.5 s after lifting: %.0f px", held, a.rx)
+	if -a.rx > -held*0.3 {
+		t.Fatal("did not recentre after lift")
 	}
 }
 
