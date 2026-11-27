@@ -29,8 +29,7 @@ type Config struct {
 	Mouse      string             `json:"mouse"`
 	Pad        string             `json:"pad"`
 	MouseLens  map[string]float64 `json:"mouse_lengths_mm"`
-	NoLift     bool               `json:"lift_detection_off"`
-	LiftMs     int                `json:"lift_pause_ms"`
+	ReturnMs   int                `json:"return_to_centre_ms"`
 	X          int                `json:"x"`
 	Y          int                `json:"y"`
 	Placed     bool               `json:"placed"`
