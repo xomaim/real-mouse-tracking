@@ -56,3 +56,13 @@ func TestCalibrationAndConsole(t *testing.T) {
 	png.Encode(f, img)
 	f.Close()
 }
+
+func TestNoHandByDefault(t *testing.T) {
+	a := NewApp(t.TempDir())
+	a.Calib = nil
+	b := make([]byte, a.rd.W*a.rd.H*4)
+	a.rd.Frame(b, 0, 0, [5]bool{}, 0, 0)
+	if a.rd.hand != nil || a.rd.HandImg != nil {
+		t.Fatal("hand must stay hidden")
+	}
+}

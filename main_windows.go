@@ -223,7 +223,6 @@ func showMenu() {
 		add(ks, 450+i, v, app.cfg.Keyboard == v || (v == "off" && app.cfg.Keyboard == ""))
 	}
 	add(m, 460, "Bungee + cable", app.cfg.Bungee)
-	add(m, 470, "Hand (claw grip)", !app.cfg.HandOff)
 	sep()
 	add(m, 500, "Calibrate (learn my pad room)", false)
 	add(m, 510, "Console   F8", false)

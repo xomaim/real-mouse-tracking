@@ -21,8 +21,6 @@ Click the window, press **F8**, and type:
 | `/size small\|medium\|large\|huge\|<px>` | window size |
 | `/keyboard tkl\|60\|off` | live keyboard beside the pad (keys light up as you press them) |
 | `/bungee on\|off` | mouse bungee with a cable that follows the mouse |
-| `/hand <name>` / `/hand list` | real hand photo from `skins/hands` over the mouse |
-| `/hand size <x>` / `/hand move <x> <y>` / `/hand reset` / `/hand off` | line the hand up |
 | `/bg transparent\|green\|black` | background |
 | `/smooth <0-0.9>` | smoothing (0 = instant) |
 | `/top on\|off`, `/center`, `/reset`, `/skins`, `/exit` | |

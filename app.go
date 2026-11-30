@@ -126,7 +126,6 @@ func NewApp(dir string) *App {
 	c.MouseL = l
 	a.rd = NewRenderer(*c, img)
 	a.rd.SetRegions(c.Mouse)
-	os.MkdirAll(filepath.Join(dir, "skins", "hands"), 0755)
 	a.loadHand()
 	a.applyPad()
 	a.rd.Layout(*c)
@@ -438,8 +437,6 @@ func (a *App) Exec(line string) {
 			"/size small|medium|large|huge|<px>   window size",
 			"/keyboard tkl|60|off  show a live keyboard",
 			"/bungee on|off      mouse bungee + cable",
-			"/hand <photo>|list  use a real hand photo from skins/hands",
-			"/hand size <x> | move <x> <y> | reset | on | off",
 			"/bg transparent|green|black",
 			"/smooth <0-0.9>     0 = instant",
 			"/top on|off         always on top",
@@ -718,9 +715,6 @@ func (a *App) KeyEvent(vk int, down bool) bool {
 func (a *App) loadHand() {
 	a.rd.HandImg = nil
 	a.rd.hand = nil
-	if a.cfg.HandTone == "" && builtinFile("hands", "myhand") != nil {
-		a.cfg.HandTone = "myhand" // your own hand, shown by default
-	}
 	if a.cfg.HandTone == "" {
 		return
 	}
