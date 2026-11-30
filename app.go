@@ -535,7 +535,7 @@ func (a *App) Exec(line string) {
 		}
 		switch {
 		case sub == "list" || (sub == "" && false):
-			a.say("Hands: drawn, %s   (current: %s)", strings.Join(listFiles(filepath.Join(a.dir, "skins", "hands")), ", "), a.cfg.HandTone)
+			a.say("Hands: %s   (current: %s)", strings.Join(append(append(builtinList("hands"), listFiles(filepath.Join(a.dir, "skins", "hands"))...), "drawn"), ", "), a.cfg.HandTone)
 			a.say("Add a photo: put name.png (top-down, transparent, fingers pointing up) in skins/hands (/skins).")
 			return
 		case sub == "off":
@@ -563,7 +563,10 @@ func (a *App) Exec(line string) {
 		default:
 			if _, ok := handTones[sub]; ok || (strings.HasPrefix(sub, "#") && len(sub) == 7) || sub == "drawn" {
 				a.cfg.HandTone = sub
-			} else if findFile(filepath.Join(a.dir, "skins", "hands"), sub) != "" {
+			} else if findFile(filepath.Join(a.dir, "skins", "hands"), sub) != "" || builtinFile("hands", sub) != nil {
+				if sub != a.cfg.HandTone {
+					a.cfg.HandScale, a.cfg.HandX, a.cfg.HandY = 0, 0, 0
+				}
 				a.cfg.HandTone = sub
 			} else {
 				a.say("No hand called %q. Type /hand list.", sub)
@@ -715,9 +718,25 @@ func (a *App) KeyEvent(vk int, down bool) bool {
 func (a *App) loadHand() {
 	a.rd.HandImg = nil
 	a.rd.hand = nil
-	if p := findFile(filepath.Join(a.dir, "skins", "hands"), a.cfg.HandTone); p != "" && a.cfg.HandTone != "" {
+	if a.cfg.HandTone == "" && builtinFile("hands", "myhand") != nil {
+		a.cfg.HandTone = "myhand" // your own hand, shown by default
+	}
+	if a.cfg.HandTone == "" {
+		return
+	}
+	if p := findFile(filepath.Join(a.dir, "skins", "hands"), a.cfg.HandTone); p != "" {
 		if b, err := os.ReadFile(p); err == nil {
 			a.rd.HandImg = loadMouseImage(b)
 		}
+	} else if b := builtinFile("hands", a.cfg.HandTone); b != nil {
+		a.rd.HandImg = loadMouseImage(b)
+	}
+	if a.cfg.HandScale == 0 {
+		if v, ok := handDefaults[a.cfg.HandTone]; ok {
+			a.cfg.HandScale = v
+		}
 	}
 }
+
+// default width (in mouse-widths) for built-in hand photos
+var handDefaults = map[string]float64{"myhand": 1.4}
