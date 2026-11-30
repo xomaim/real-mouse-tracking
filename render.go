@@ -31,6 +31,11 @@ type Config struct {
 	MouseLens  map[string]float64 `json:"mouse_lengths_mm"`
 	Keyboard   string             `json:"keyboard"` // off | 60 | tkl
 	Bungee     bool               `json:"bungee"`
+	HandOff    bool               `json:"hand_off"`
+	HandTone   string             `json:"hand_tone"`
+	HandScale  float64            `json:"hand_scale"`
+	HandX      float64            `json:"hand_x"`
+	HandY      float64            `json:"hand_y"`
 	ReturnMs   int                `json:"return_to_centre_ms"`
 	IdleMs     int                `json:"idle_before_return_ms"`
 	X          int                `json:"x"`
@@ -68,6 +73,8 @@ type Renderer struct {
 	kbU                    float64
 	kbX, kbY, kbW, kbH     int
 	cov                    []float32
+	hand                   *handLayer
+	HandImg                *image.NRGBA // photo hand skin (nil = drawn hand)
 }
 
 // button highlight regions in normalised sprite coords: x0,y0,x1,y1
@@ -284,6 +291,7 @@ func (r *Renderer) buildSprite() {
 	}
 	sw := int(math.Round(float64(sh) * float64(sb.Dx()) / float64(sb.Dy())))
 	r.sw, r.sh = sw, sh
+	r.hand = nil
 	sp := make([]byte, sw*sh*4)
 	sx := float64(sb.Dx()) / float64(sw)
 	sy := float64(sb.Dy()) / float64(sh)
@@ -479,6 +487,10 @@ func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow,
 			dst[i+2] = clamp8(sr + float64(uint32(dst[i+2])*inv)/255)
 			dst[i+3] = uint8(a + uint32(dst[i+3])*inv/255)
 		}
+	}
+	// hand: a photo from skins/hands, or the drawn one only if picked on purpose
+	if !r.cfg.HandOff && (r.HandImg != nil || r.cfg.HandTone == "drawn" || handTones[r.cfg.HandTone] != [3]float64{}) {
+		r.drawHand(dst, ox, oy, pressed)
 	}
 }
 

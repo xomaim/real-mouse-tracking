@@ -126,6 +126,8 @@ func NewApp(dir string) *App {
 	c.MouseL = l
 	a.rd = NewRenderer(*c, img)
 	a.rd.SetRegions(c.Mouse)
+	os.MkdirAll(filepath.Join(dir, "skins", "hands"), 0755)
+	a.loadHand()
 	a.applyPad()
 	a.rd.Layout(*c)
 	a.Log = []string{"Console ready. Type /help for commands. F8 or Esc closes."}
@@ -436,6 +438,8 @@ func (a *App) Exec(line string) {
 			"/size small|medium|large|huge|<px>   window size",
 			"/keyboard tkl|60|off  show a live keyboard",
 			"/bungee on|off      mouse bungee + cable",
+			"/hand <photo>|list  use a real hand photo from skins/hands",
+			"/hand size <x> | move <x> <y> | reset | on | off",
 			"/bg transparent|green|black",
 			"/smooth <0-0.9>     0 = instant",
 			"/top on|off         always on top",
@@ -516,6 +520,65 @@ func (a *App) Exec(line string) {
 			a.say("Bungee + cable on.")
 		} else {
 			a.say("Bungee off (wireless look).")
+		}
+	case "hand":
+		sub := ""
+		if len(args) > 0 {
+			sub = strings.ToLower(args[0])
+		}
+		num := func(k int) (float64, bool) {
+			if len(args) <= k {
+				return 0, false
+			}
+			v, err := strconv.ParseFloat(args[k], 64)
+			return v, err == nil
+		}
+		switch {
+		case sub == "list" || (sub == "" && false):
+			a.say("Hands: drawn, %s   (current: %s)", strings.Join(listFiles(filepath.Join(a.dir, "skins", "hands")), ", "), a.cfg.HandTone)
+			a.say("Add a photo: put name.png (top-down, transparent, fingers pointing up) in skins/hands (/skins).")
+			return
+		case sub == "off":
+			a.cfg.HandOff = true
+		case sub == "on" || sub == "":
+			a.cfg.HandOff = false
+		case sub == "size":
+			v, ok := num(1)
+			if !ok || v < .5 || v > 5 {
+				a.say("Usage: /hand size 1.8  (width in mouse-widths)")
+				return
+			}
+			a.cfg.HandScale = v
+		case sub == "move":
+			x, ok1 := num(1)
+			y, ok2 := num(2)
+			if !ok1 || !ok2 {
+				a.say("Usage: /hand move <x> <y>  e.g. /hand move 0 -0.2 (in mouse-widths; +y = down)")
+				return
+			}
+			a.cfg.HandX += x
+			a.cfg.HandY += y
+		case sub == "reset":
+			a.cfg.HandScale, a.cfg.HandX, a.cfg.HandY = 0, 0, 0
+		default:
+			if _, ok := handTones[sub]; ok || (strings.HasPrefix(sub, "#") && len(sub) == 7) || sub == "drawn" {
+				a.cfg.HandTone = sub
+			} else if findFile(filepath.Join(a.dir, "skins", "hands"), sub) != "" {
+				a.cfg.HandTone = sub
+			} else {
+				a.say("No hand called %q. Type /hand list.", sub)
+				return
+			}
+			a.cfg.HandOff = false
+		}
+		a.loadHand()
+		a.relayout()
+		if a.cfg.HandOff {
+			a.say("Hand hidden.")
+		} else if a.rd.HandImg != nil {
+			a.say("Hand: %s photo. Adjust with /hand size and /hand move.", a.cfg.HandTone)
+		} else {
+			a.say("Hand: drawn claw grip.")
 		}
 	case "idle":
 		ms, err := strconv.Atoi(arg)
@@ -646,4 +709,15 @@ func (a *App) KeyEvent(vk int, down bool) bool {
 	}
 	a.rd.KeyDown[vk] = down
 	return true
+}
+
+// loadHand picks up a photo hand from skins/hands if HandTone names one.
+func (a *App) loadHand() {
+	a.rd.HandImg = nil
+	a.rd.hand = nil
+	if p := findFile(filepath.Join(a.dir, "skins", "hands"), a.cfg.HandTone); p != "" && a.cfg.HandTone != "" {
+		if b, err := os.ReadFile(p); err == nil {
+			a.rd.HandImg = loadMouseImage(b)
+		}
+	}
 }
