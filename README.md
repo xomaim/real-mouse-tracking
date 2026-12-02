@@ -19,6 +19,7 @@ Click the window, press **F8**, and type:
 | `/mouselen <mm>` | real length of the current mouse |
 | `/size mouse <x>` | mouse bigger or smaller: `1.5`, `+`, `-`, `reset` |
 | `/size small\|medium\|large\|huge\|<px>` | window size |
+| `/endless on\|off\|<0.1-1>` | endless pad that scrolls under the mouse (on by default); the number is how far the mouse moves before the pad scrolls |
 | `/keyboard tkl\|60\|off` | live keyboard beside the pad (keys light up as you press them) |
 | `/bungee on\|off` | mouse bungee with a cable that follows the mouse |
 | `/bg transparent\|green\|black` | background |

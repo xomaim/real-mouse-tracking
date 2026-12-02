@@ -11,6 +11,7 @@ func TestTrackingNeverPulledBack(t *testing.T) {
 	a := NewApp(t.TempDir())
 	a.Calib = nil
 	a.cfg.Smooth = 0
+	a.cfg.FixedPad = true // this test is about the fixed-pad edge cushion
 	prev := 0.0
 	for i := 0; i < 300; i++ { // 3 s of slow, steady tracking
 		a.Move(-3, 0)

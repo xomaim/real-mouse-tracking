@@ -32,6 +32,8 @@ type Config struct {
 	Keyboard   string             `json:"keyboard"` // off | 60 | tkl
 	Bungee     bool               `json:"bungee"`
 	HandOff    bool               `json:"hand_off"`
+	FixedPad   bool               `json:"fixed_pad"` // false = endless scrolling pad
+	Zone       float64            `json:"endless_zone"`
 	HandTone   string             `json:"hand_tone"`
 	HandScale  float64            `json:"hand_scale"`
 	HandX      float64            `json:"hand_x"`
@@ -74,7 +76,11 @@ type Renderer struct {
 	kbX, kbY, kbW, kbH     int
 	cov                    []float32
 	hand                   *handLayer
-	HandImg                *image.NRGBA // photo hand skin (nil = drawn hand)
+	// endless pad: a tileable texture scrolled under the mouse
+	padTex           []byte // padW*padH BGRA, opaque
+	rowA, rowB       []int  // per pad row: interior x-range that scrolls (inside the stitched edge)
+	ScrollX, ScrollY float64
+	HandImg          *image.NRGBA // photo hand skin (nil = drawn hand)
 }
 
 // button highlight regions in normalised sprite coords: x0,y0,x1,y1
@@ -276,6 +282,74 @@ func (r *Renderer) buildBase() {
 	}
 	r.drawKeyboardBase(b)
 	r.base = b
+	r.buildPadTex(rad)
+}
+
+// buildPadTex makes a seamless pad texture plus, per row, the span inside the stitched edge.
+func (r *Renderer) buildPadTex(rad float64) {
+	w, h := r.padW, r.padH
+	t := make([]byte, w*h*4)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			var pr, pg, pb float64
+			if r.padImg != nil {
+				ib := r.padImg.Bounds()
+				ir, ig, ibb, ia := bilinear(r.padImg, (float64(x)+.5)/float64(w)*float64(ib.Dx())-0.5, (float64(y)+.5)/float64(h)*float64(ib.Dy())-0.5)
+				if ia > 0 {
+					pr, pg, pb = ir*255/ia, ig*255/ia, ibb*255/ia
+				}
+			} else {
+				n := hash(x, y)*5 + hash(x/2, y/2)*3
+				weave := 0.0
+				if (x+y)%3 == 0 {
+					weave -= 3
+				}
+				if (x-y+3000)%3 == 0 {
+					weave += 2
+				}
+				c := r.padRGB
+				pr, pg, pb = c[0]+n+weave, c[1]+n*0.7+weave, c[2]+n*0.3
+			}
+			i := (y*w + x) * 4
+			t[i], t[i+1], t[i+2], t[i+3] = clamp8(pb), clamp8(pg), clamp8(pr), 255
+		}
+	}
+	r.padTex = t
+	r.rowA, r.rowB = make([]int, h), make([]int, h)
+	inset := 4.5
+	for y := 0; y < h; y++ {
+		a, b := w, 0
+		for x := 0; x < w; x++ {
+			if rrDist(float64(x)+.5, float64(y)+.5, 0, 0, float64(w), float64(h), rad) < -inset {
+				a = min(a, x)
+				b = x + 1
+			}
+		}
+		r.rowA[y], r.rowB[y] = a, b
+	}
+}
+
+// blitPad copies the scrolled texture into the pad's interior (edges and corners stay put).
+func (r *Renderer) blitPad(dst []byte) {
+	w, h := r.padW, r.padH
+	sx := ((int(math.Round(r.ScrollX)) % w) + w) % w
+	sy := ((int(math.Round(r.ScrollY)) % h) + h) % h
+	for y := 0; y < h; y++ {
+		a, b := r.rowA[y], r.rowB[y]
+		if a >= b {
+			continue
+		}
+		ty := (y + sy) % h
+		drow := ((r.padY+y)*r.W + r.padX) * 4
+		trow := ty * w * 4
+		x := a
+		for x < b {
+			tx := (x + sx) % w
+			n := min(b-x, w-tx) // copy until the texture wraps
+			copy(dst[drow+x*4:drow+(x+n)*4], r.padTex[trow+tx*4:trow+(tx+n)*4])
+			x += n
+		}
+	}
 }
 
 func (r *Renderer) buildSprite() {
@@ -397,6 +471,9 @@ func (r *Renderer) Limits() (float64, float64) {
 // lift (0-1) raises the mouse off the pad: the shadow grows, softens and drifts.
 func (r *Renderer) Frame(dst []byte, mx, my float64, pressed [5]bool, wheelGlow, lift float64) {
 	copy(dst, r.base)
+	if !r.cfg.FixedPad && r.padTex != nil {
+		r.blitPad(dst)
+	}
 	cx := float64(r.padX) + float64(r.padW)/2 + mx
 	cy := float64(r.padY) + float64(r.padH)/2 + my
 	r.drawKeysLive(dst)

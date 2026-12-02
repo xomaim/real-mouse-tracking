@@ -35,6 +35,8 @@ type App struct {
 	histI   int
 
 	lastMove time.Time
+	// endless pad: wx/wy = where the mouse really is, camX/camY = where the view is
+	wx, wy, swx, swy, camX, camY float64
 
 	Toast      string
 	ToastUntil time.Time
@@ -270,6 +272,8 @@ func (a *App) Move(dx, dy int32) {
 	}
 	a.lastMove = time.Now()
 	k := a.rd.pxPerCount * float64(a.cfg.DPI) / refDPI // higher /dpi = faster
+	a.wx += float64(dx) * k
+	a.wy += float64(dy) * k
 	a.tx += float64(dx) * k
 	a.ty += float64(dy) * k
 	// no wall: tx/ty can go past the pad; the display squeezes it softly (see soft)
@@ -306,11 +310,38 @@ func (a *App) Step(dtMs float64) bool {
 		a.ty *= f
 	}
 	lx, ly := a.rd.Limits()
-	gx, gy := soft(a.tx, lx), soft(a.ty, ly)
 	k := 1.0
 	if a.cfg.Smooth > 0 {
 		k = 1 - math.Pow(a.cfg.Smooth, dtMs/16.7*1.6)
 	}
+	if !a.cfg.FixedPad {
+		// Endless pad: the mouse moves freely in the middle; past that, the pad
+		// scrolls the other way instead. Mouse + pad movement = your real movement.
+		a.swx += (a.wx - a.swx) * k
+		a.swy += (a.wy - a.swy) * k
+		dzx, dzy := lx*a.cfg.zone(), ly*a.cfg.zone()
+		if a.swx-a.camX > dzx {
+			a.camX = a.swx - dzx
+		} else if a.swx-a.camX < -dzx {
+			a.camX = a.swx + dzx
+		}
+		if a.swy-a.camY > dzy {
+			a.camY = a.swy - dzy
+		} else if a.swy-a.camY < -dzy {
+			a.camY = a.swy + dzy
+		}
+		nx, ny := a.swx-a.camX, a.swy-a.camY
+		ch := math.Abs(nx-a.rx) > 0.01 || math.Abs(ny-a.ry) > 0.01 || math.Abs(a.rd.ScrollX-a.camX) > 0.01 || math.Abs(a.rd.ScrollY-a.camY) > 0.01
+		a.rx, a.ry = nx, ny
+		a.rd.ScrollX, a.rd.ScrollY = a.camX, a.camY
+		a.tx, a.ty = nx, ny
+		if a.Calib != nil && time.Now().After(a.Calib.until) {
+			a.finishCalib()
+			ch = true
+		}
+		return ch
+	}
+	gx, gy := soft(a.tx, lx), soft(a.ty, ly)
 	nx, ny := a.rx+(gx-a.rx)*k, a.ry+(gy-a.ry)*k
 	ch := math.Abs(nx-a.rx) > 0.01 || math.Abs(ny-a.ry) > 0.01
 	a.rx, a.ry = nx, ny
@@ -435,6 +466,7 @@ func (a *App) Exec(line string) {
 			"/mouselen <mm>      length of the current mouse",
 			"/size mouse <x>     mouse bigger/smaller: 1.5, +, -, reset",
 			"/size small|medium|large|huge|<px>   window size",
+			"/endless on|off|<0.1-1>  endless scrolling pad (on by default)",
 			"/keyboard tkl|60|off  show a live keyboard",
 			"/bungee on|off      mouse bungee + cable",
 			"/bg transparent|green|black",
@@ -580,6 +612,28 @@ func (a *App) Exec(line string) {
 		} else {
 			a.say("Hand: drawn claw grip.")
 		}
+	case "endless":
+		switch arg {
+		case "off":
+			a.cfg.FixedPad = true
+		case "on", "":
+			a.cfg.FixedPad = false
+		default:
+			v, err := strconv.ParseFloat(arg, 64)
+			if err != nil || v < 0.1 || v > 1 {
+				a.say("Usage: /endless on|off|<0.1-1>  (how far the mouse moves before the pad scrolls)")
+				return
+			}
+			a.cfg.FixedPad, a.cfg.Zone = false, v
+		}
+		a.wx, a.wy, a.swx, a.swy = a.rx, a.ry, a.rx, a.ry
+		a.camX, a.camY = 0, 0
+		a.Save()
+		if a.cfg.FixedPad {
+			a.say("Fixed pad: the mouse stops at the edges.")
+		} else {
+			a.say("Endless pad: the pad scrolls once the mouse is %.0f%% of the way to the edge.", a.cfg.zone()*100)
+		}
 	case "idle":
 		ms, err := strconv.Atoi(arg)
 		if err != nil || ms < 50 || ms > 5000 {
@@ -679,6 +733,7 @@ func (a *App) Exec(line string) {
 		a.Save()
 	case "center", "centre", "recenter", "recentre":
 		a.tx, a.ty = 0, 0
+		a.camX, a.camY = a.swx, a.swy // endless: the pad slides so the mouse is centred
 	case "skins", "folder":
 		if a.OpenFolder != nil {
 			a.OpenFolder(filepath.Join(a.dir, "skins"))
@@ -734,3 +789,10 @@ func (a *App) loadHand() {
 
 // default width (in mouse-widths) for built-in hand photos
 var handDefaults = map[string]float64{"myhand": 1.4}
+
+func (c Config) zone() float64 {
+	if c.Zone <= 0 {
+		return 0.55
+	}
+	return c.Zone
+}
